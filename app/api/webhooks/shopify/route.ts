@@ -5,6 +5,7 @@ import {
   syncShopifyOrderToSalesforce,
   type ShopifyOrderPayload,
 } from "@/lib/salesforce-event-sync";
+import { syncAcademyDepositCampCredit } from "@/lib/camp-credit-shopify";
 import { shopifyAdminRestJson } from "@/lib/shopify-admin-auth";
 
 export const dynamic = "force-dynamic";
@@ -102,6 +103,8 @@ export async function POST(request: Request) {
         if (order) {
           const r = await syncShopifyOrderToSalesforce(order);
           console.log("[webhooks/shopify] refunds/create", topic, r);
+          const credit = await syncAcademyDepositCampCredit(order);
+          console.log("[webhooks/shopify] academy deposit credit", { topic, orderId, ...credit });
         } else {
           console.warn("[webhooks/shopify] refunds/create order not found", { orderId });
         }
@@ -122,6 +125,12 @@ export async function POST(request: Request) {
 
     const r = await syncShopifyOrderToSalesforce(order);
     console.log("[webhooks/shopify] sync result", { topic, orderId: order.id, ...r });
+    const credit = await syncAcademyDepositCampCredit(order);
+    console.log("[webhooks/shopify] academy deposit credit", {
+      topic,
+      orderId: order.id,
+      ...credit,
+    });
   } catch (e) {
     console.error("[webhooks/shopify] handler error:", e);
     return NextResponse.json({ error: "Handler failed" }, { status: 500 });

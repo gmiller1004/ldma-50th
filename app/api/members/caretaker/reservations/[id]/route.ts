@@ -18,6 +18,7 @@ import { computeStayPricing } from "@/lib/reservation-pricing";
 import { reservationBillingMode } from "@/lib/camp-billing-mode";
 import { validatePriceOverride } from "@/lib/reservation-price-override";
 import { awardPointsForReservationCheckIn } from "@/lib/rewards";
+import { getCampCreditBalanceCents } from "@/lib/camp-credit";
 import {
   sendCaretakerCheckInWelcomeEmail,
   sendCaretakerGuestCheckInWelcomeEmail,
@@ -142,6 +143,9 @@ export async function GET(
   const payments = await listReservationPayments(id);
   const voidedPayments = await listReservationPaymentVoids(id);
   const paymentSummary = await getReservationPaymentTotals(id);
+  const campCreditAvailableCents = row.member_contact_id
+    ? await getCampCreditBalanceCents(row.member_contact_id, caretaker.campSlug)
+    : 0;
 
   return NextResponse.json({
     ...rowToJson(row),
@@ -151,6 +155,7 @@ export async function GET(
     balance,
     payments,
     paymentSummary,
+    campCreditAvailableCents,
   });
 }
 

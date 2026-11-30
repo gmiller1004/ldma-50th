@@ -68,6 +68,7 @@ export function formatPaymentTypeLabel(method: string, paymentType: string): str
   if (method === "card") return "Credit Card";
   if (method === "cash") return "Cash";
   if (method === "check") return "Check";
+  if (method === "credit") return "Camp Credit";
   return method;
 }
 

@@ -57,6 +57,7 @@ export function ReservationBillingSection({
   campSlug,
   autoFocusAmount,
   today,
+  campCreditAvailableCents = 0,
 }: {
   reservationId: string;
   checkInDate: string;
@@ -70,6 +71,8 @@ export function ReservationBillingSection({
   autoFocusAmount?: boolean;
   /** Camp-local YYYY-MM-DD; defaults from campSlug. */
   today?: string;
+  /** Member Stanton/camp credit wallet available to apply. */
+  campCreditAvailableCents?: number;
 }) {
   const allowsCash = caretakerAllowsCashExistingReservationPayment();
 
@@ -182,6 +185,47 @@ export function ReservationBillingSection({
     }
   }
 
+  const creditApplyCents = Math.min(
+    campCreditAvailableCents,
+    balance.balanceDueCents,
+    payAmount > 0 ? payAmount : Math.min(campCreditAvailableCents, balance.balanceDueCents)
+  );
+  const canApplyCredit = canPay && campCreditAvailableCents > 0 && creditApplyCents >= 1;
+
+  async function applyCampCredit() {
+    if (!canApplyCredit) return;
+    const confirmed = window.confirm(
+      `Apply ${formatCentsAsCurrency(creditApplyCents)} camp credit to this reservation?\n\n` +
+        `Member has ${formatCentsAsCurrency(campCreditAvailableCents)} available. Leftover stays on their profile.`
+    );
+    if (!confirmed) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/members/caretaker/payments/apply-camp-credit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reservationId,
+          amountCents: creditApplyCents,
+          recipientEmail: effectiveEmail,
+          recipientDisplayName,
+          ...(campSlug ? { campSlug } : {}),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Could not apply camp credit");
+        return;
+      }
+      onPaymentComplete();
+    } catch {
+      setError("Could not apply camp credit");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <div className="pt-3 border-t border-[#d4af37]/20 space-y-3">
       <div>
@@ -191,6 +235,11 @@ export function ReservationBillingSection({
           {" · "}
           Collected: <span className="font-medium">{formatCentsAsCurrency(balance.totalPaidCents)}</span>
         </p>
+        {campCreditAvailableCents > 0 && (
+          <p className="text-[#6dd472] text-sm mt-1">
+            Camp credit available: <strong>{formatCentsAsCurrency(campCreditAvailableCents)}</strong>
+          </p>
+        )}
         {balance.balanceDueCents > 0 ? (
           <p className="text-amber-400 text-sm mt-1">
             Remaining: <strong>{formatCentsAsCurrency(balance.balanceDueCents)}</strong>
@@ -301,13 +350,24 @@ export function ReservationBillingSection({
               ? `Collecting ${formatCentsAsCurrency(payAmount)} of ${formatCentsAsCurrency(balance.balanceDueCents)} remaining`
               : "Enter the amount you are collecting now. Cash: only record money you are holding."}
           </p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {canApplyCredit && (
+              <button
+                type="button"
+                onClick={() => void applyCampCredit()}
+                disabled={submitting}
+                className="flex-1 min-w-[10rem] py-2 bg-[#0f3d1e] border border-[#6dd472]/50 text-[#6dd472] font-semibold rounded-lg text-sm disabled:opacity-50 flex items-center justify-center gap-1"
+              >
+                {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                Apply {formatCentsAsCurrency(creditApplyCents)} credit
+              </button>
+            )}
             {allowsCash && (
               <button
                 type="button"
                 onClick={() => void payCash("cash")}
                 disabled={submitting || !canSubmitCash}
-                className="flex-1 py-2 bg-[#d4af37] text-[#1a120b] font-semibold rounded-lg text-sm disabled:opacity-50 flex items-center justify-center gap-1"
+                className="flex-1 min-w-[10rem] py-2 bg-[#d4af37] text-[#1a120b] font-semibold rounded-lg text-sm disabled:opacity-50 flex items-center justify-center gap-1"
               >
                 {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
                 {payAmount > 0 ? `Record ${formatCentsAsCurrency(payAmount)} cash received` : "Record cash received"}
@@ -318,7 +378,7 @@ export function ReservationBillingSection({
                 type="button"
                 onClick={() => void payCash("check")}
                 disabled={submitting || !canSubmitCash}
-                className="flex-1 py-2 bg-[#2a1f14] border border-[#d4af37]/50 text-[#f0d48f] font-semibold rounded-lg text-sm disabled:opacity-50 flex items-center justify-center gap-1"
+                className="flex-1 min-w-[8rem] py-2 bg-[#2a1f14] border border-[#d4af37]/50 text-[#f0d48f] font-semibold rounded-lg text-sm disabled:opacity-50 flex items-center justify-center gap-1"
               >
                 {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
                 Record check
@@ -328,7 +388,7 @@ export function ReservationBillingSection({
               type="button"
               onClick={payCard}
               disabled={submitting || !canSubmit}
-              className="flex-1 py-2 bg-[#2a1f14] border border-[#d4af37]/50 text-[#f0d48f] font-semibold rounded-lg text-sm disabled:opacity-50 flex items-center justify-center gap-1"
+              className="flex-1 min-w-[8rem] py-2 bg-[#2a1f14] border border-[#d4af37]/50 text-[#f0d48f] font-semibold rounded-lg text-sm disabled:opacity-50 flex items-center justify-center gap-1"
             >
               {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
               Pay card

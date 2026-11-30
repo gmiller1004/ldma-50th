@@ -538,6 +538,7 @@ export function CaretakerPortalContent({
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [detailsBillingPeriods, setDetailsBillingPeriods] = useState<BillingPeriodRow[]>([]);
   const [detailsSiteBalance, setDetailsSiteBalance] = useState<SiteBalance | null>(null);
+  const [detailsCampCreditCents, setDetailsCampCreditCents] = useState(0);
   const [resPastDueMaintenanceCents, setResPastDueMaintenanceCents] = useState<number>(0);
   const [resPastDueMembershipCents, setResPastDueMembershipCents] = useState<number>(0);
   const [resPastDueSubmitting, setResPastDueSubmitting] = useState(false);
@@ -1236,6 +1237,7 @@ export function CaretakerPortalContent({
     setDetailsPastDueMembershipCents(0);
     setDetailsBillingPeriods([]);
     setDetailsSiteBalance(null);
+    setDetailsCampCreditCents(0);
     setDetailsPayments([]);
     setDetailsVoidedPayments([]);
     setDetailsPaymentSummary(null);
@@ -1262,6 +1264,9 @@ export function CaretakerPortalContent({
           setDetailsReservation((prev) => (prev ? { ...prev, ...detail } : prev));
           setDetailsBillingPeriods(detail.billingPeriods ?? []);
           setDetailsSiteBalance(detail.balance ?? null);
+          setDetailsCampCreditCents(
+            typeof detail.campCreditAvailableCents === "number" ? detail.campCreditAvailableCents : 0
+          );
           setDetailsPayments(detail.payments ?? []);
           setDetailsVoidedPayments(detail.voidedPayments ?? []);
           setDetailsPaymentSummary(detail.paymentSummary ?? null);
@@ -1506,6 +1511,9 @@ export function CaretakerPortalContent({
           setDetailsReservation((prev) => (prev ? { ...prev, ...detail } : prev));
           setDetailsBillingPeriods(detail.billingPeriods ?? []);
           setDetailsSiteBalance(detail.balance ?? null);
+          setDetailsCampCreditCents(
+            typeof detail.campCreditAvailableCents === "number" ? detail.campCreditAvailableCents : 0
+          );
           setDetailsPayments(detail.payments ?? []);
           setDetailsVoidedPayments(detail.voidedPayments ?? []);
           setDetailsPaymentSummary(detail.paymentSummary ?? null);
@@ -3204,12 +3212,13 @@ export function CaretakerPortalContent({
                   </div>
                 ) : detailsReservation.status !== "cancelled" && detailsSiteBalance ? (
                   <ReservationBillingSection
-                    key={`${detailsReservation.id}-${detailsSiteBalance.balanceDueCents}`}
+                    key={`${detailsReservation.id}-${detailsSiteBalance.balanceDueCents}-${detailsCampCreditCents}`}
                     reservationId={detailsReservation.id}
                     checkInDate={toDateOnly(detailsReservation.checkInDate)}
                     today={today}
                     balance={detailsSiteBalance}
                     billingPeriods={detailsBillingPeriods}
+                    campCreditAvailableCents={detailsCampCreditCents}
                     recipientEmail={
                       detailsReservation.reservationType === "member"
                         ? detailsMemberLookup?.email?.trim() || ""

@@ -8,6 +8,7 @@ import {
   syncShopifyOrderToSalesforce,
   type ShopifyOrderPayload,
 } from "@/lib/salesforce-event-sync";
+import { syncAcademyDepositCampCredit } from "@/lib/camp-credit-shopify";
 import { clearEventProductIdCache, getEventRegistrationProductIds } from "@/lib/shopify-event-products";
 
 export const dynamic = "force-dynamic";
@@ -61,11 +62,13 @@ export async function GET(request: NextRequest) {
     }
     try {
       const r = await syncShopifyOrderToSalesforce(order);
+      const credit = await syncAcademyDepositCampCredit(order);
       return NextResponse.json({
         ok: true,
         mode: "single_order",
         order_id: orderIdSingle,
         ...r,
+        academyDepositCredit: credit,
       });
     } catch (e) {
       return NextResponse.json(
@@ -158,6 +161,13 @@ export async function GET(request: NextRequest) {
       }
       try {
         const r = await syncShopifyOrderToSalesforce(order, { eventProductIds });
+        const credit = await syncAcademyDepositCampCredit(order);
+        if (credit.action === "issued" || credit.action === "clawed_back") {
+          console.log("[shopify-event-backfill] academy deposit credit", {
+            orderId: order.id,
+            ...credit,
+          });
+        }
         if (r.errors.length) {
           ordersWithSyncMessages += 1;
           if (samples.length < 8) {

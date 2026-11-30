@@ -6,6 +6,7 @@ import { CampCapacitySection } from "./CampCapacitySection";
 import { AdminCampReservationsTab } from "./AdminCampReservationsTab";
 import { ViewAsCaretakerButton } from "./CaretakerAdminViewControls";
 import { ReservationBillingSection } from "./ReservationBillingSection";
+import { CampCreditPanel } from "./CampCreditPanel";
 import { DirectorReportingSection } from "./DirectorReportingSection";
 import { formatCentsAsCurrency } from "@/lib/reservation-pricing";
 import type { PastStayBalanceItem, PaymentDueItem } from "@/lib/caretaker-site-ar";
@@ -691,6 +692,8 @@ export function CaretakerAdminDashboard() {
 
       <ManualReservationPanel />
 
+      <CampCreditPanel />
+
       <CampCapacitySection />
 
       {rosterUnmapped.length > 0 && (
@@ -1337,6 +1340,7 @@ function CampBalancesTab({
     }>;
     recipientEmail: string;
     recipientDisplayName: string;
+    campCreditAvailableCents: number;
   } | null>(null);
 
   useEffect(() => {
@@ -1408,6 +1412,8 @@ function CampBalancesTab({
           billingPeriods: data.billingPeriods ?? [],
           recipientEmail: email,
           recipientDisplayName: displayName,
+          campCreditAvailableCents:
+            typeof data.campCreditAvailableCents === "number" ? data.campCreditAvailableCents : 0,
         });
       })
       .catch(() => {
@@ -1484,6 +1490,7 @@ function CampBalancesTab({
                     checkInDate={detail.checkInDate}
                     balance={detail.balance}
                     billingPeriods={detail.billingPeriods}
+                    campCreditAvailableCents={detail.campCreditAvailableCents}
                     recipientEmail={detail.recipientEmail}
                     recipientDisplayName={detail.recipientDisplayName}
                     campSlug={campSlug}
