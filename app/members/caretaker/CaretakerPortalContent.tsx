@@ -20,10 +20,11 @@ import { isCompleteDateOnly, todayDateOnlyLocal } from "@/lib/reservation-calend
 import { EVENT_RESERVATION_PRODUCTS } from "@/lib/events-config";
 import { computeStayPricing, formatCentsAsCurrency, generateBillingPeriods } from "@/lib/reservation-pricing";
 import { campDefaultBillingMode } from "@/lib/camp-billing-mode";
-import { countNights } from "@/lib/reservation-dates";
+import { addDays, countNights } from "@/lib/reservation-dates";
 import { suggestedReservationPaymentCents } from "@/lib/reservation-billing";
 import { fitPeriodDraftsToTotal } from "@/lib/reservation-price-override";
 import { resolveCreateReservationPricing } from "@/lib/reservation-create-metadata";
+import { defaultEarlyCheckoutDate } from "@/lib/early-checkout-shared";
 import { ReservationCalendarView } from "@/app/members/caretaker/ReservationCalendarView";
 import {
   ReservationBillingSection,
@@ -498,6 +499,32 @@ export function CaretakerPortalContent({
   const [resCancelError, setResCancelError] = useState<string | null>(null);
   const [resCancelWaiveFee, setResCancelWaiveFee] = useState(false);
   const [resCancelCashHandedBack, setResCancelCashHandedBack] = useState(false);
+  const [earlyCheckoutReservation, setEarlyCheckoutReservation] = useState<Reservation | null>(null);
+  const [earlyCheckoutModalOpen, setEarlyCheckoutModalOpen] = useState(false);
+  const [earlyCheckoutSubmitting, setEarlyCheckoutSubmitting] = useState(false);
+  const [earlyCheckoutPreviewLoading, setEarlyCheckoutPreviewLoading] = useState(false);
+  const [earlyCheckoutError, setEarlyCheckoutError] = useState<string | null>(null);
+  const [earlyCheckoutDate, setEarlyCheckoutDate] = useState("");
+  const [earlyCheckoutIssueRefund, setEarlyCheckoutIssueRefund] = useState(false);
+  const [earlyCheckoutRefundDollars, setEarlyCheckoutRefundDollars] = useState("");
+  const [earlyCheckoutCashHandedBack, setEarlyCheckoutCashHandedBack] = useState(false);
+  const [earlyCheckoutPreview, setEarlyCheckoutPreview] = useState<{
+    checkInDate: string;
+    currentCheckOutDate: string;
+    newCheckOutDate: string;
+    currentNights: number;
+    newNights: number;
+    remainingNights: number;
+    currentTotalCents: number;
+    newTotalCents: number;
+    unusedStayValueCents: number;
+    netPaidCents: number;
+    maxRefundableCents: number;
+    suggestedRefundCents: number;
+    cardPaidCents: number;
+    cardRefundedCents: number;
+    refundBreakdown: { stripeRefundCents: number; cashRefundCents: number };
+  } | null>(null);
   const [checkingInReservation, setCheckingInReservation] = useState<Reservation | null>(null);
   const [resCheckInSubmitting, setResCheckInSubmitting] = useState(false);
   const [detailsModalOpen, setDetailsModalOpen] = useState(false);
@@ -2093,6 +2120,105 @@ export function CaretakerPortalContent({
     }
   }
 
+  function closeEarlyCheckoutModal() {
+    setEarlyCheckoutModalOpen(false);
+    setEarlyCheckoutReservation(null);
+    setEarlyCheckoutPreview(null);
+    setEarlyCheckoutError(null);
+    setEarlyCheckoutIssueRefund(false);
+    setEarlyCheckoutRefundDollars("");
+    setEarlyCheckoutCashHandedBack(false);
+    setEarlyCheckoutDate("");
+  }
+
+  function openEarlyCheckoutModal(r: Reservation) {
+    const checkIn = toDateOnly(r.checkInDate);
+    const checkOut = toDateOnly(r.checkOutDate);
+    const def = defaultEarlyCheckoutDate(campSlug, checkIn, checkOut);
+    if (!def) {
+      alert("This reservation has no remaining nights to check out early.");
+      return;
+    }
+    setEarlyCheckoutReservation(r);
+    setEarlyCheckoutDate(def);
+    setEarlyCheckoutPreview(null);
+    setEarlyCheckoutError(null);
+    setEarlyCheckoutIssueRefund(false);
+    setEarlyCheckoutRefundDollars("");
+    setEarlyCheckoutCashHandedBack(false);
+    setEarlyCheckoutModalOpen(true);
+    void loadEarlyCheckoutPreview(r.id, def);
+  }
+
+  async function loadEarlyCheckoutPreview(reservationId: string, newCheckOutDate: string) {
+    setEarlyCheckoutPreviewLoading(true);
+    setEarlyCheckoutError(null);
+    try {
+      const params = new URLSearchParams({
+        campSlug,
+        newCheckOutDate,
+      });
+      const res = await fetch(
+        `/api/members/caretaker/reservations/${reservationId}/early-checkout-preview?${params}`
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setEarlyCheckoutError((data as { error?: string }).error ?? "Could not load checkout preview");
+        setEarlyCheckoutPreview(null);
+        return;
+      }
+      const preview = (data as { preview?: typeof earlyCheckoutPreview }).preview ?? null;
+      setEarlyCheckoutPreview(preview);
+      if (preview) {
+        setEarlyCheckoutRefundDollars((preview.maxRefundableCents / 100).toFixed(2));
+      }
+    } catch {
+      setEarlyCheckoutPreview(null);
+      setEarlyCheckoutError("Could not load checkout preview");
+    } finally {
+      setEarlyCheckoutPreviewLoading(false);
+    }
+  }
+
+  async function handleEarlyCheckoutConfirm() {
+    if (!earlyCheckoutReservation || !earlyCheckoutDate) return;
+    setEarlyCheckoutSubmitting(true);
+    setEarlyCheckoutError(null);
+    try {
+      const maxCents = earlyCheckoutPreview?.maxRefundableCents ?? 0;
+      const parsedDollars = Number.parseFloat(earlyCheckoutRefundDollars);
+      const requestedCents = Number.isFinite(parsedDollars)
+        ? Math.round(parsedDollars * 100)
+        : maxCents;
+      const refundCents = Math.min(Math.max(0, requestedCents), maxCents);
+      const res = await fetch(
+        `/api/members/caretaker/reservations/${earlyCheckoutReservation.id}/early-checkout?campSlug=${encodeURIComponent(campSlug)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            newCheckOutDate: earlyCheckoutDate,
+            issueRefund: earlyCheckoutIssueRefund && refundCents > 0,
+            refundCents,
+            cashRefundHandedBack: earlyCheckoutCashHandedBack,
+          }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setEarlyCheckoutError((data as { error?: string }).error ?? `Check-out failed (${res.status})`);
+        return;
+      }
+      closeEarlyCheckoutModal();
+      setResError(null);
+      loadReservations();
+    } catch {
+      setEarlyCheckoutError("Check-out failed");
+    } finally {
+      setEarlyCheckoutSubmitting(false);
+    }
+  }
+
   async function handleResUndoCheckIn(r: Reservation) {
     const name = r.reservationType === "member" ? r.memberDisplayName || `#${r.memberNumber}` : `${r.guestFirstName} ${r.guestLastName}`;
     if (!window.confirm(`Undo check-in for ${name}?\n\nUse this if they were checked in by mistake and haven't arrived yet. You can check them in again when they get here.`)) {
@@ -2598,6 +2724,16 @@ export function CaretakerPortalContent({
                     <button type="button" onClick={() => openResMoveModal(r)} className="px-3 py-1.5 text-sm bg-[#2a1f14] border border-[#d4af37]/40 text-[#f0d48f] rounded hover:bg-[#d4af37]/10">
                       Move site
                     </button>
+                    {defaultEarlyCheckoutDate(campSlug, toDateOnly(r.checkInDate), toDateOnly(r.checkOutDate)) ? (
+                      <button
+                        type="button"
+                        onClick={() => openEarlyCheckoutModal(r)}
+                        className="px-3 py-1.5 text-sm bg-[#0f3d1e]/80 text-[#a8e6ab] border border-[#6dd472]/40 rounded hover:bg-[#0f3d1e]"
+                        title="End stay early and free the site for re-rent"
+                      >
+                        Check out
+                      </button>
+                    ) : null}
                     <button type="button" onClick={() => openResCancelModal(r)} className="px-3 py-1.5 text-sm bg-red-950/50 text-red-300 rounded hover:bg-red-900/40 border border-red-800/50">
                       Cancel
                     </button>
@@ -3920,6 +4056,172 @@ export function CaretakerPortalContent({
                   </div>
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* Early checkout modal */}
+        {earlyCheckoutModalOpen && earlyCheckoutReservation && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80"
+            onClick={() => !earlyCheckoutSubmitting && closeEarlyCheckoutModal()}
+          >
+            <div
+              className="bg-[#1a120b] border border-[#d4af37]/30 rounded-xl shadow-xl max-w-md w-full p-6 max-h-[90vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex justify-between items-center mb-4">
+                <h3 className="font-semibold text-[#f0d48f]">Check out early</h3>
+                <button
+                  type="button"
+                  onClick={() => !earlyCheckoutSubmitting && closeEarlyCheckoutModal()}
+                  className="text-[#e8e0d5]/60 hover:text-[#e8e0d5]"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              <p className="text-[#e8e0d5]/90 text-sm mb-3">
+                End this stay early for {earlyCheckoutReservation.siteName} —{" "}
+                {earlyCheckoutReservation.reservationType === "member"
+                  ? earlyCheckoutReservation.memberDisplayName
+                  : `${earlyCheckoutReservation.guestFirstName} ${earlyCheckoutReservation.guestLastName}`}
+                . The site frees for a new reservation after the new check-out date.
+              </p>
+              <label className="block text-sm font-medium text-[#e8e0d5] mb-2">New check-out date</label>
+              <DatePickerWithCalendar
+                value={earlyCheckoutDate}
+                onChange={(v) => {
+                  setEarlyCheckoutDate(v);
+                  setEarlyCheckoutPreview(null);
+                  setEarlyCheckoutError(null);
+                  if (v && earlyCheckoutReservation) void loadEarlyCheckoutPreview(earlyCheckoutReservation.id, v);
+                }}
+                min={addDays(toDateOnly(earlyCheckoutReservation.checkInDate), 1)}
+                max={addDays(toDateOnly(earlyCheckoutReservation.checkOutDate), -1)}
+                id="early-checkout-date"
+              />
+              {earlyCheckoutPreviewLoading ? (
+                <div className="flex items-center gap-2 text-[#e8e0d5]/70 text-sm my-4">
+                  <Loader2 className="w-4 h-4 animate-spin" /> Calculating…
+                </div>
+              ) : earlyCheckoutPreview ? (
+                <div className="bg-[#0f0a06]/80 border border-[#d4af37]/15 rounded-lg p-3 my-4 text-sm space-y-1.5">
+                  <div className="flex justify-between text-[#e8e0d5]/80">
+                    <span>Was</span>
+                    <span>
+                      {earlyCheckoutPreview.currentNights} night
+                      {earlyCheckoutPreview.currentNights === 1 ? "" : "s"} ·{" "}
+                      {formatCentsAsCurrency(earlyCheckoutPreview.currentTotalCents)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[#e8e0d5]/80">
+                    <span>New stay</span>
+                    <span>
+                      {earlyCheckoutPreview.newNights} night
+                      {earlyCheckoutPreview.newNights === 1 ? "" : "s"} ·{" "}
+                      {formatCentsAsCurrency(earlyCheckoutPreview.newTotalCents)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[#e8e0d5]/80">
+                    <span>Unused nights value</span>
+                    <span>{formatCentsAsCurrency(earlyCheckoutPreview.unusedStayValueCents)}</span>
+                  </div>
+                  <div className="flex justify-between text-[#e8e0d5]/80">
+                    <span>Paid (net)</span>
+                    <span>{formatCentsAsCurrency(earlyCheckoutPreview.netPaidCents)}</span>
+                  </div>
+                  <div className="flex justify-between text-[#f0d48f] font-semibold pt-1 border-t border-[#d4af37]/20">
+                    <span>Max refund</span>
+                    <span>{formatCentsAsCurrency(earlyCheckoutPreview.maxRefundableCents)}</span>
+                  </div>
+                  <p className="text-[#e8e0d5]/50 text-xs pt-1">
+                    Refund cannot exceed unused nights or what was paid.
+                  </p>
+                </div>
+              ) : (
+                <p className="text-[#e8e0d5]/50 text-xs my-4">Choose a check-out date to preview.</p>
+              )}
+              {(earlyCheckoutPreview?.maxRefundableCents ?? 0) > 0 && (
+                <div className="space-y-3 mb-4">
+                  <label className="flex items-start gap-2 text-sm text-[#e8e0d5]/90 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={earlyCheckoutIssueRefund}
+                      disabled={earlyCheckoutSubmitting || earlyCheckoutPreviewLoading}
+                      onChange={(e) => setEarlyCheckoutIssueRefund(e.target.checked)}
+                    />
+                    <span>Issue a refund (optional — leave unchecked for weather / no-refund cases).</span>
+                  </label>
+                  {earlyCheckoutIssueRefund && (
+                    <>
+                      <div>
+                        <label className="block text-sm font-medium text-[#e8e0d5] mb-1">
+                          Refund amount $
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          step={0.01}
+                          max={(earlyCheckoutPreview?.maxRefundableCents ?? 0) / 100}
+                          value={earlyCheckoutRefundDollars}
+                          onChange={(e) => setEarlyCheckoutRefundDollars(e.target.value)}
+                          disabled={earlyCheckoutSubmitting}
+                          className="w-full px-3 py-2 bg-[#0f0a06] border border-[#d4af37]/30 rounded-lg text-[#e8e0d5] text-sm"
+                        />
+                        <p className="text-[#e8e0d5]/50 text-xs mt-1">
+                          Max {formatCentsAsCurrency(earlyCheckoutPreview?.maxRefundableCents ?? 0)}.
+                        </p>
+                      </div>
+                      {(() => {
+                        if (!earlyCheckoutPreview) return null;
+                        const maxCents = earlyCheckoutPreview.maxRefundableCents;
+                        const parsed = Number.parseFloat(earlyCheckoutRefundDollars);
+                        const requested = Number.isFinite(parsed) ? Math.round(parsed * 100) : 0;
+                        const refundCents = Math.min(Math.max(0, requested), maxCents);
+                        const cardRemaining = Math.max(
+                          0,
+                          earlyCheckoutPreview.cardPaidCents - earlyCheckoutPreview.cardRefundedCents
+                        );
+                        const cashRefundCents = Math.max(0, refundCents - Math.min(refundCents, cardRemaining));
+                        if (cashRefundCents <= 0) return null;
+                        return (
+                          <CashRefundHandedBackField
+                            cashCents={cashRefundCents}
+                            checked={earlyCheckoutCashHandedBack}
+                            onChange={setEarlyCheckoutCashHandedBack}
+                            disabled={earlyCheckoutSubmitting}
+                          />
+                        );
+                      })()}
+                    </>
+                  )}
+                </div>
+              )}
+              {earlyCheckoutError && <p className="mb-4 text-red-400 text-sm">{earlyCheckoutError}</p>}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => !earlyCheckoutSubmitting && closeEarlyCheckoutModal()}
+                  className="flex-1 py-2.5 text-[#e8e0d5]/80 hover:text-[#d4af37]"
+                >
+                  Keep stay
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleEarlyCheckoutConfirm()}
+                  disabled={
+                    earlyCheckoutSubmitting ||
+                    earlyCheckoutPreviewLoading ||
+                    !earlyCheckoutPreview ||
+                    !earlyCheckoutDate
+                  }
+                  className="flex-1 py-2.5 bg-[#166433] text-white font-semibold rounded-lg hover:bg-[#0f3d1e] disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {earlyCheckoutSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}{" "}
+                  Check out
+                </button>
+              </div>
             </div>
           </div>
         )}
