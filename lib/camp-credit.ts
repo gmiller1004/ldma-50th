@@ -66,7 +66,8 @@ export async function listCampCreditLedger(
     ORDER BY created_at DESC
     LIMIT ${limit}
   `;
-  return (Array.isArray(rows) ? rows : []).map(mapLedgerRow);
+  const list = (Array.isArray(rows) ? rows : []) as Record<string, unknown>[];
+  return list.map(mapLedgerRow);
 }
 
 async function hasAcademyDepositIssue(
