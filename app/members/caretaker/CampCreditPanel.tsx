@@ -165,9 +165,9 @@ export function CampCreditPanel() {
       <div>
         <h2 className="text-sm font-medium text-[#f0d48f]">Stanton camp credit</h2>
         <p className="text-xs text-[#e8e0d5]/55 mt-1">
-          Issue Detector Academy deposit credit for members who paid Gen in Salesforce (or over the
-          phone). Shopify self-serve deposits will issue automatically later. Credit applies to{" "}
-          {CAMP_LABEL} site fees; leftover stays on the member for the next stay.
+          Issue Detector Academy deposit credit for members who paid by phone or in Salesforce.
+          Shopify self-serve deposits issue automatically. Credit applies to {CAMP_LABEL} site fees;
+          leftover stays on the member for the next stay.
         </p>
       </div>
 
