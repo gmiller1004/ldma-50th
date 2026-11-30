@@ -47,7 +47,10 @@ async function main() {
   let failed = 0;
 
   for (let page = 0; page < 20; page++) {
-    const res = await shopifyAdminGraphql<OrdersPage>(ORDERS_QUERY, { q, after });
+    const res: { data?: OrdersPage; errors?: unknown } | null = await shopifyAdminGraphql<OrdersPage>(
+      ORDERS_QUERY,
+      { q, after }
+    );
     if (!res?.data) {
       console.error("GraphQL failed:", JSON.stringify(res).slice(0, 400));
       process.exit(1);

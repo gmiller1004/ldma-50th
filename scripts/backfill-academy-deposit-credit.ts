@@ -36,7 +36,7 @@ async function main() {
       [found.firstName, found.lastName].filter(Boolean).join(" ").trim() || m.name;
     const before = await getCampCreditBalanceCents(found.contactId, STANTON_CAMP_SLUG);
     console.log(
-      `${displayName} #${found.memberNumber ?? m.memberNumber} (${found.contactId}) · balance ${money(before)}`
+      `${displayName} #${m.memberNumber} (${found.contactId}) · balance ${money(before)}`
     );
 
     if (!execute) {
@@ -47,7 +47,7 @@ async function main() {
     const result = await issueCampCredit({
       campSlug: STANTON_CAMP_SLUG,
       memberContactId: found.contactId,
-      memberNumber: found.memberNumber ?? m.memberNumber,
+      memberNumber: m.memberNumber,
       memberDisplayName: displayName,
       amountCents: ACADEMY_DEPOSIT_CREDIT_CENTS,
       source: CAMP_CREDIT_SOURCES.academyDepositStaff,
