@@ -1457,12 +1457,17 @@ export async function sendReservationBalanceReminderEmail(
   const { subject, text, html } = buildBalanceReminderEmail(input);
 
   try {
+    // Branded click tracking uses http://url*.myldma.com (no SSL) and Chrome
+    // warns "This site doesn’t support a secure connection" — bad for pay links.
     await sgMail.send({
       to: input.to,
       from: { email: SENDER_EMAIL, name: SENDER_NAME },
       subject,
       text,
       html,
+      trackingSettings: {
+        clickTracking: { enable: false, enableText: false },
+      },
     });
     return true;
   } catch (e) {
