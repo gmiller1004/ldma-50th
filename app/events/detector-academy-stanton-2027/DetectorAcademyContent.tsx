@@ -44,19 +44,19 @@ const BUNDLE_HREF = "/memberships#bundle-offer";
 
 const LEARNING_IMAGES = [
   {
-    src: "/images/memberships/axiom-lite-bundle-hero.jpg",
-    alt: "Garrett Axiom Lite pulse induction detector",
-    fit: "object-cover object-[35%_center]",
+    src: "/images/events/detector-academy-axiom-nuggets.jpg",
+    alt: "Gold nuggets resting on a Garrett Axiom control panel",
+    fit: "object-cover object-center",
   },
   {
-    src: "/images/flyers/goldmaster24k-img1.png",
-    alt: "Garrett GoldMaster 24k detector",
-    fit: "object-contain bg-white p-3",
+    src: "/images/events/detector-academy-goldmaster24k-field.jpg",
+    alt: "Detectorist recovering a target in the field with a Garrett GoldMaster 24k nearby",
+    fit: "object-cover object-[center_35%]",
   },
   {
-    src: "/images/email/events-education/real-gold.jpg",
-    alt: "Gold recovered at an LDMA camp",
-    fit: "object-cover",
+    src: "/images/events/detector-academy-field-recovery.jpg",
+    alt: "Gold nuggets held in a gloved hand after a field dig",
+    fit: "object-cover object-center",
   },
 ];
 
@@ -230,9 +230,7 @@ export function DetectorAcademyContent({
 
   return (
     <div className="text-[#e8e0d5]">
-      <HypeVideo />
-
-      {/* Hero: outcome first, one primary CTA */}
+      {/* Hero: copy left, hype video right on desktop; video under copy on mobile */}
       <section className="relative min-h-[60vh] flex items-end overflow-hidden">
         <Image
           src="/images/about-events/detector-events.jpg"
@@ -242,37 +240,42 @@ export function DetectorAcademyContent({
           className="object-cover object-[center_75%]"
           sizes="100vw"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#1a120b] via-[#1a120b]/70 to-[#1a120b]/20" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#1a120b] via-[#1a120b]/75 to-[#1a120b]/25 lg:bg-gradient-to-r lg:from-[#1a120b]/90 lg:via-[#1a120b]/55 lg:to-[#1a120b]/25" />
         <div className="relative max-w-6xl mx-auto w-full px-4 sm:px-6 pb-14 md:pb-20 pt-16">
-          <p className="text-xs uppercase tracking-[0.2em] text-[#d4af37] mb-4">{DETECTOR_ACADEMY_NAME}</p>
-          <h1 className="font-serif text-4xl sm:text-5xl md:text-6xl font-bold text-[#f0d48f] leading-[1.08] max-w-4xl">
-            Leave Stanton knowing how gold sounds on your detector
-          </h1>
-          <p className="mt-5 text-lg md:text-xl text-[#e8e0d5]/90 max-w-2xl leading-relaxed">
-            Four days on Arizona claim ground. Test gardens, small-group coaching, and your machine dialed in for
-            mineralized desert dirt, with LDMA trainers and guest instructors right beside you.
-          </p>
-          <div className="mt-7 flex flex-wrap gap-3 text-sm">
-            <span className="inline-flex items-center gap-2 rounded-lg bg-[#0f0a06]/70 border border-[#d4af37]/25 px-3 py-2">
-              <Calendar className="w-4 h-4 text-[#d4af37]" />{" "}
-              {DETECTOR_ACADEMY_DATES_NOTE
-                ? `${DETECTOR_ACADEMY_DATES_LABEL} · ${DETECTOR_ACADEMY_DATES_NOTE.toLowerCase()}`
-                : DETECTOR_ACADEMY_DATES_LABEL}
-            </span>
-            <span className="inline-flex items-center gap-2 rounded-lg bg-[#0f0a06]/70 border border-[#d4af37]/25 px-3 py-2">
-              <MapPin className="w-4 h-4 text-[#d4af37]" /> Stanton, Arizona
-            </span>
-            <span className="inline-flex items-center gap-2 rounded-lg bg-[#0f0a06]/70 border border-[#d4af37]/25 px-3 py-2">
-              <Users className="w-4 h-4 text-[#d4af37]" /> Limited to {DETECTOR_ACADEMY_CAPACITY}
-            </span>
-          </div>
-          <div className="mt-8">
-            <a
-              href="#register"
-              className="inline-flex justify-center items-center gap-2 px-8 py-4 bg-[#d4af37] text-[#1a120b] font-semibold rounded-lg hover:bg-[#f0d48f] transition-colors text-lg"
-            >
-              Register · ${DETECTOR_ACADEMY_PRICE}
-            </a>
+          <div className="grid gap-8 lg:grid-cols-2 lg:gap-10 lg:items-center">
+            <div>
+              <p className="text-xs uppercase tracking-[0.2em] text-[#d4af37] mb-4">{DETECTOR_ACADEMY_NAME}</p>
+              <h1 className="font-serif text-4xl sm:text-5xl md:text-6xl font-bold text-[#f0d48f] leading-[1.08]">
+                Leave Stanton knowing how gold sounds on your detector
+              </h1>
+              <p className="mt-5 text-lg md:text-xl text-[#e8e0d5]/90 max-w-2xl leading-relaxed">
+                Four days on Arizona claim ground. Test gardens, small-group coaching, and your machine dialed in for
+                mineralized desert dirt, with LDMA trainers and guest instructors right beside you.
+              </p>
+              <div className="mt-7 flex flex-wrap gap-3 text-sm">
+                <span className="inline-flex items-center gap-2 rounded-lg bg-[#0f0a06]/70 border border-[#d4af37]/25 px-3 py-2">
+                  <Calendar className="w-4 h-4 text-[#d4af37]" />{" "}
+                  {DETECTOR_ACADEMY_DATES_NOTE
+                    ? `${DETECTOR_ACADEMY_DATES_LABEL} · ${DETECTOR_ACADEMY_DATES_NOTE.toLowerCase()}`
+                    : DETECTOR_ACADEMY_DATES_LABEL}
+                </span>
+                <span className="inline-flex items-center gap-2 rounded-lg bg-[#0f0a06]/70 border border-[#d4af37]/25 px-3 py-2">
+                  <MapPin className="w-4 h-4 text-[#d4af37]" /> Stanton, Arizona
+                </span>
+                <span className="inline-flex items-center gap-2 rounded-lg bg-[#0f0a06]/70 border border-[#d4af37]/25 px-3 py-2">
+                  <Users className="w-4 h-4 text-[#d4af37]" /> Limited to {DETECTOR_ACADEMY_CAPACITY}
+                </span>
+              </div>
+              <div className="mt-8">
+                <a
+                  href="#register"
+                  className="inline-flex justify-center items-center gap-2 px-8 py-4 bg-[#d4af37] text-[#1a120b] font-semibold rounded-lg hover:bg-[#f0d48f] transition-colors text-lg"
+                >
+                  Register · ${DETECTOR_ACADEMY_PRICE}
+                </a>
+              </div>
+            </div>
+            <HypeVideo className="lg:justify-self-end lg:max-w-xl" />
           </div>
         </div>
       </section>
