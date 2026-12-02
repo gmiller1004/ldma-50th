@@ -204,6 +204,12 @@ export const DETECTOR_ACADEMY_TRAINERS: AcademyTrainer[] = [
     photo: "/images/trainers/dylan-pritchard.jpg",
     bio: "Dylan is an Arizona nugget hunter based near Congress. He works Stanton and Rich Hill country with B-Kings Outdoors and is known for big Garrett Axiom finds, including multi-ounce and specimen gold from Rich Hill. He teaches detector classes for hot desert ground. When he's not filming, he's in the same hills you'll walk.",
   },
+  {
+    name: "Colton Pritchard",
+    role: "B-Kings Outdoors · Stanton / Rich Hill",
+    photo: "/images/trainers/colton-pritchard.jpg",
+    bio: "Colton hunts the Rich Hill area alongside his brother Dylan with B-Kings Outdoors. He's proficient on the Garrett Axiom and knows how gold sounds in that hot Arizona ground. His biggest find so far is a 43-gram nugget — and he'll help you dig with the same confidence.",
+  },
 ];
 
 /** What's in the $800 registration (not camping or meals). */
@@ -266,7 +272,7 @@ export const DETECTOR_ACADEMY_PROOF = [
   },
   {
     title: "Coaches who dig it",
-    body: "Kevin Hoagland's Metal Detecting 101 and Gold Trails. Dylan Pritchard's Rich Hill nuggets. Heath Jones in the field. Instruction from people who swing coils for a living.",
+    body: "Kevin Hoagland's Metal Detecting 101 and Gold Trails. Dylan and Colton Pritchard's Rich Hill nuggets. Heath Jones in the field. Instruction from people who swing coils for a living.",
   },
 ];
 
