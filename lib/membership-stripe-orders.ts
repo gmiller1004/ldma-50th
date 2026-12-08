@@ -1,6 +1,6 @@
 /**
  * Pending Stripe checkouts for the Lifetime + Axiom Lite bundle and post-payment
- * Shopify draft-order fulfillment.
+ * Shopify draft → completed order fulfillment.
  */
 
 import type Stripe from "stripe";
@@ -9,7 +9,11 @@ import {
   MEMBERSHIP_BUNDLE_PRICE_CENTS,
   MEMBERSHIP_BUNDLE_STRIPE_PAYMENT_TYPE,
 } from "@/lib/membership-stripe-offer";
-import { createMembershipBundleDraftOrder } from "@/lib/shopify-membership-draft-order";
+import {
+  completeMembershipDraftOrder,
+  createMembershipBundleDraftOrder,
+  type MembershipBillingAddress,
+} from "@/lib/shopify-membership-draft-order";
 
 export type MembershipStripeOrderRow = {
   id: string;
@@ -78,27 +82,57 @@ function paymentIntentIdFromSession(session: Stripe.Checkout.Session): string | 
   return pi.id ?? null;
 }
 
+function billingFromSession(
+  session: Stripe.Checkout.Session
+): MembershipBillingAddress | null {
+  const addr = session.customer_details?.address;
+  if (!addr) return null;
+  if (!addr.line1 && !addr.city && !addr.country && !addr.postal_code) return null;
+  return {
+    line1: addr.line1 ?? null,
+    line2: addr.line2 ?? null,
+    city: addr.city ?? null,
+    state: addr.state ?? null,
+    postalCode: addr.postal_code ?? null,
+    country: addr.country ?? null,
+  };
+}
+
 export type FulfillMembershipStripeResult = {
   found: boolean;
   fulfilled: boolean;
   draftOrderId: string | null;
+  shopifyOrderId: string | null;
   errors: string[];
 };
 
 /**
- * Mark paid and create the $0 Shopify draft order (idempotent on session id / existing draft).
+ * Mark paid, create the $0 Shopify draft with Stripe customer/billing, complete it to a
+ * real paid unfulfilled order (idempotent on session id / existing Shopify order).
  */
 export async function fulfillMembershipStripeCheckout(
   session: Stripe.Checkout.Session
 ): Promise<FulfillMembershipStripeResult> {
   const errors: string[] = [];
   if (!hasDb() || !sql) {
-    return { found: false, fulfilled: false, draftOrderId: null, errors: ["Database not available"] };
+    return {
+      found: false,
+      fulfilled: false,
+      draftOrderId: null,
+      shopifyOrderId: null,
+      errors: ["Database not available"],
+    };
   }
 
   const metadata = session.metadata as Record<string, string> | null;
   if (metadata?.payment_type && metadata.payment_type !== MEMBERSHIP_BUNDLE_STRIPE_PAYMENT_TYPE) {
-    return { found: false, fulfilled: false, draftOrderId: null, errors: ["Wrong payment_type"] };
+    return {
+      found: false,
+      fulfilled: false,
+      draftOrderId: null,
+      shopifyOrderId: null,
+      errors: ["Wrong payment_type"],
+    };
   }
 
   const orderId = metadata?.order_id?.trim() || null;
@@ -108,6 +142,7 @@ export async function fulfillMembershipStripeCheckout(
       found: false,
       fulfilled: false,
       draftOrderId: null,
+      shopifyOrderId: null,
       errors: [`membership_stripe_orders row not found for session ${session.id}`],
     };
   }
@@ -120,8 +155,10 @@ export async function fulfillMembershipStripeCheckout(
   const name =
     session.customer_details?.name?.trim() ||
     order.customer_name;
+  const phone = session.customer_details?.phone?.trim() || null;
+  const billingAddress = billingFromSession(session);
 
-  if (order.shopify_draft_order_id) {
+  if (order.shopify_order_id) {
     await sql`
       UPDATE membership_stripe_orders SET
         status = 'fulfilled',
@@ -138,6 +175,7 @@ export async function fulfillMembershipStripeCheckout(
       found: true,
       fulfilled: true,
       draftOrderId: order.shopify_draft_order_id,
+      shopifyOrderId: order.shopify_order_id,
       errors: [],
     };
   }
@@ -153,30 +191,72 @@ export async function fulfillMembershipStripeCheckout(
     WHERE id = ${order.id}
   `;
 
-  const draft = await createMembershipBundleDraftOrder({
-    email,
-    customerName: name,
-    stripeSessionId: session.id,
-    stripePaymentIntentId: paymentIntentId,
-    amountCents: order.amount_cents,
-  });
+  let draftOrderId = order.shopify_draft_order_id;
+  let draftOrderName = order.shopify_draft_order_name;
 
-  if (!draft.ok) {
-    errors.push(draft.error);
+  if (!draftOrderId) {
+    const draft = await createMembershipBundleDraftOrder({
+      email,
+      customerName: name,
+      phone,
+      billingAddress,
+      stripeSessionId: session.id,
+      stripePaymentIntentId: paymentIntentId,
+      amountCents: order.amount_cents,
+    });
+
+    if (!draft.ok) {
+      errors.push(draft.error);
+      await sql`
+        UPDATE membership_stripe_orders SET
+          last_error = ${draft.error.slice(0, 2000)},
+          updated_at = NOW()
+        WHERE id = ${order.id}
+      `;
+      return {
+        found: true,
+        fulfilled: false,
+        draftOrderId: null,
+        shopifyOrderId: null,
+        errors,
+      };
+    }
+
+    draftOrderId = draft.draftOrderId;
+    draftOrderName = draft.draftOrderName;
     await sql`
       UPDATE membership_stripe_orders SET
-        last_error = ${draft.error.slice(0, 2000)},
+        shopify_draft_order_id = ${draftOrderId},
+        shopify_draft_order_name = ${draftOrderName},
         updated_at = NOW()
       WHERE id = ${order.id}
     `;
-    return { found: true, fulfilled: false, draftOrderId: null, errors };
+  }
+
+  const completed = await completeMembershipDraftOrder(draftOrderId);
+  if (!completed.ok) {
+    errors.push(completed.error);
+    await sql`
+      UPDATE membership_stripe_orders SET
+        last_error = ${completed.error.slice(0, 2000)},
+        updated_at = NOW()
+      WHERE id = ${order.id}
+    `;
+    return {
+      found: true,
+      fulfilled: false,
+      draftOrderId,
+      shopifyOrderId: null,
+      errors,
+    };
   }
 
   await sql`
     UPDATE membership_stripe_orders SET
       status = 'fulfilled',
-      shopify_draft_order_id = ${draft.draftOrderId},
-      shopify_draft_order_name = ${draft.draftOrderName},
+      shopify_draft_order_id = ${completed.draftOrderId},
+      shopify_draft_order_name = COALESCE(${completed.draftOrderName}, ${draftOrderName}),
+      shopify_order_id = ${completed.orderId},
       fulfilled_at = NOW(),
       last_error = NULL,
       updated_at = NOW()
@@ -186,7 +266,8 @@ export async function fulfillMembershipStripeCheckout(
   return {
     found: true,
     fulfilled: true,
-    draftOrderId: draft.draftOrderId,
+    draftOrderId: completed.draftOrderId,
+    shopifyOrderId: completed.orderId,
     errors: [],
   };
 }

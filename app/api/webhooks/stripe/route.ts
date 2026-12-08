@@ -94,15 +94,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Membership order not found" }, { status: 400 });
     }
     if (!result.fulfilled) {
-      console.error("[webhook] Membership Shopify draft order failed:", result.errors.join(" | "));
+      console.error("[webhook] Membership Shopify order failed:", result.errors.join(" | "));
       return NextResponse.json(
-        { error: "Shopify draft order not created", details: result.errors },
+        { error: "Shopify membership order not created", details: result.errors },
         { status: 500 }
       );
     }
     return NextResponse.json({
       received: true,
       shopify_draft_order_id: result.draftOrderId,
+      shopify_order_id: result.shopifyOrderId,
     });
   }
 

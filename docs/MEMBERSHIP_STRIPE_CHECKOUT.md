@@ -1,16 +1,16 @@
-# Membership bundle — Stripe checkout → Shopify draft order
+# Membership bundle — Stripe checkout → Shopify order
 
-The **$2,899 LDMA Lifetime Bundle (Garrett Axiom Lite)** is charged through **Stripe Checkout**. After `checkout.session.completed`, the webhook creates a **$0 Shopify draft order** for the same catalog variant so Member Services can fulfill without collecting payment again in Shopify.
+The **$2,899 LDMA Lifetime Bundle (Garrett Axiom Lite)** is charged through **Stripe Checkout**. After `checkout.session.completed`, the webhook creates a **$0 Shopify draft order**, copies Stripe customer details onto it, then **completes** the draft into a real **paid, unfulfilled** order so Member Services can fulfill and send the contract.
 
 ## Flow
 
 1. Buyer clicks **Join for $2,899** on `/memberships`.
-2. `POST /api/membership/stripe-checkout` inserts a `membership_stripe_orders` row and redirects to Stripe.
+2. `POST /api/membership/stripe-checkout` inserts a `membership_stripe_orders` row and redirects to Stripe (billing address + phone required).
 3. Stripe webhook (`POST /api/webhooks/stripe`) sees `metadata.payment_type = membership_axiom_bundle`.
-4. `fulfillMembershipStripeCheckout` marks the row paid and calls Admin REST `POST /draft_orders.json` with:
-   - Variant `43112492957767` (Axiom Lifetime bundle)
-   - **100% line discount** (order total $0)
-   - **Note** including Stripe PaymentIntent id + Checkout Session id
+4. `fulfillMembershipStripeCheckout` marks the row paid and:
+   - Creates Admin REST draft with variant `43112492957767`, **100% line discount** ($0), note with Stripe PaymentIntent + session ids
+   - Sets **email**, **billing_address** (name, phone, street/city/state/zip/country from Stripe `customer_details`)
+   - Completes the draft (`payment_pending=false`) → real Shopify order, still **unfulfilled**
 
 ## Ops setup
 
