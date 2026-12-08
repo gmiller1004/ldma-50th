@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { MembershipsPageContent as LegacyMembershipsPageContent } from "./MembershipsPageContent";
@@ -23,7 +24,9 @@ export default function MembershipsPage() {
       <Navbar />
       <main className="pt-16 md:pt-20 min-h-screen bg-[#1a120b]">
         {showBundleExperience ? (
-          <BundleMembershipsPageContent />
+          <Suspense fallback={<div className="min-h-[50vh]" />}>
+            <BundleMembershipsPageContent />
+          </Suspense>
         ) : (
           <LegacyMembershipsPageContent />
         )}

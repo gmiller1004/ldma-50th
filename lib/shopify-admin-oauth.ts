@@ -37,6 +37,6 @@ export function getOAuthRedirectUri(): string | null {
 export function adminOAuthScopes(): string {
   return (
     process.env.SHOPIFY_ADMIN_OAUTH_SCOPES?.trim() ||
-    "read_products,read_all_orders"
+    "read_products,read_all_orders,write_draft_orders"
   );
 }

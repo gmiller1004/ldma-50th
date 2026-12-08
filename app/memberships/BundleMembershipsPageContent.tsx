@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRightLeft,
@@ -24,6 +25,7 @@ import { addMembershipToCart } from "@/app/actions/cart";
 import { useCart } from "@/context/CartContext";
 import { trackAddToCart } from "@/lib/analytics";
 import { MEMBERSHIP_METRICS, trackMembershipMetricOnsite } from "@/lib/klaviyo-membership-browser";
+import { membershipStripeCheckoutEnabled } from "@/lib/membership-stripe-offer";
 import { MembershipQuestionModal } from "./MembershipQuestionModal";
 
 const HERO_PHOTO = {
@@ -124,6 +126,10 @@ function formatMoney(amount: string): string {
 }
 
 export function BundleMembershipsPageContent() {
+  const searchParams = useSearchParams();
+  const checkoutPaid = searchParams.get("paid") === "1";
+  const checkoutCancelled = searchParams.get("cancelled") === "1";
+  const useStripeCheckout = membershipStripeCheckoutEnabled();
   const [product, setProduct] = useState<MembershipBundleProductInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -240,12 +246,14 @@ export function BundleMembershipsPageContent() {
     [priceLabel]
   );
 
-  async function handleAddToCart() {
+  async function handleCheckout() {
     if (!product) return;
     setAdding(true);
     setError(null);
     trackMembershipMetricOnsite(MEMBERSHIP_METRICS.bundleInterest, {
-      source: "memberships_page_add_to_cart",
+      source: useStripeCheckout
+        ? "memberships_page_stripe_checkout"
+        : "memberships_page_add_to_cart",
       bundle_interest: true,
       primary_bundle_key: product.key,
       bundle_keys: [product.key],
@@ -256,13 +264,29 @@ export function BundleMembershipsPageContent() {
       currency: "USD",
     });
     try {
+      if (useStripeCheckout) {
+        const res = await fetch("/api/membership/stripe-checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+        if (!res.ok || !data.url) {
+          throw new Error(data.error || "Checkout failed");
+        }
+        window.location.href = data.url;
+        return;
+      }
       await addMembershipToCart([product.variantId]);
       await refreshCart();
       trackAddToCart("membership", Number.parseFloat(product.price));
       openDrawer();
     } catch {
-      setError(`We could not add this membership to your cart. Please try again or call ${PHONE_DISPLAY}.`);
-    } finally {
+      setError(
+        useStripeCheckout
+          ? `We could not start checkout. Please try again or call ${PHONE_DISPLAY}.`
+          : `We could not add this membership to your cart. Please try again or call ${PHONE_DISPLAY}.`
+      );
       setAdding(false);
     }
   }
@@ -270,14 +294,14 @@ export function BundleMembershipsPageContent() {
   const addToCartButton = (
     <button
       type="button"
-      onClick={handleAddToCart}
+      onClick={handleCheckout}
       disabled={adding || !product?.availableForSale}
       className="w-full py-3.5 px-4 rounded-lg bg-[#d4af37] text-[#1a120b] font-semibold hover:bg-[#f0d48f] transition-colors disabled:opacity-70 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
     >
       {adding ? (
         <>
           <Loader2 className="w-4 h-4 animate-spin" />
-          Adding to cart...
+          {useStripeCheckout ? "Starting checkout..." : "Adding to cart..."}
         </>
       ) : product?.availableForSale ? (
         `Join for ${priceLabel}`
@@ -308,6 +332,18 @@ export function BundleMembershipsPageContent() {
 
         <div className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-10 md:pb-14">
           <Breadcrumbs items={[{ label: "Home", href: "/" }, { label: "Membership" }]} />
+
+          {checkoutPaid && (
+            <div className="mt-4 rounded-xl border border-[#d4af37]/50 bg-[#1e1809] px-4 py-3 text-sm text-[#f5efe4]">
+              Payment received. Thank you. We will email your membership contract shortly for signature.
+              Questions? Call {PHONE_DISPLAY}.
+            </div>
+          )}
+          {checkoutCancelled && !checkoutPaid && (
+            <div className="mt-4 rounded-xl border border-[#e8e0d5]/20 bg-[#1a120b]/80 px-4 py-3 text-sm text-[#e8e0d5]/85">
+              Checkout was cancelled. You can try again whenever you are ready, or call {PHONE_DISPLAY}.
+            </div>
+          )}
 
           <div className="mt-6 grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] gap-x-10 gap-y-7 items-start">
             <div>
