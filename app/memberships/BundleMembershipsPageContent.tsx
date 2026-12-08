@@ -26,6 +26,7 @@ import { useCart } from "@/context/CartContext";
 import { trackAddToCart } from "@/lib/analytics";
 import { MEMBERSHIP_METRICS, trackMembershipMetricOnsite } from "@/lib/klaviyo-membership-browser";
 import { membershipStripeCheckoutEnabled } from "@/lib/membership-stripe-offer";
+import { BundleOfferCountdown } from "./BundleOfferCountdown";
 import { MembershipQuestionModal } from "./MembershipQuestionModal";
 
 const HERO_PHOTO = {
@@ -315,6 +316,8 @@ export function BundleMembershipsPageContent() {
 
   return (
     <>
+      <BundleOfferCountdown />
+
       {/* Hero */}
       <section className="relative overflow-hidden">
         <div className="absolute inset-0" aria-hidden="true">

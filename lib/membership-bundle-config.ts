@@ -6,10 +6,10 @@ export const MEMBERSHIP_BUNDLE_COLLECTION_HANDLE = MEMBERSHIP_COLLECTION_HANDLE;
 export const LDMA_AXIOM_LITE_BUNDLE_PRODUCT_ID = "7636626899015";
 
 /**
- * Detector bundle promo end — 11:59:59 PM Pacific on Aug 22, 2026.
- * Used by leftover countdown UI if the legacy three-bundle offer is re-enabled.
+ * Lifetime + Axiom Lite bundle promo end — 11:59:59 PM Pacific on Dec 31, 2026.
+ * Used by the floating countdown on /memberships.
  */
-export const BUNDLE_OFFER_EXPIRES_AT_MS = Date.parse("2026-08-22T23:59:59-07:00");
+export const BUNDLE_OFFER_EXPIRES_AT_MS = Date.parse("2026-12-31T23:59:59-08:00");
 
 /** GPAA SeptMember (Founder Bag + daily mystery nugget) ends at midnight Pacific, start of Oct 1, 2026. */
 export const SEPTMEMBER_ENDS_AT_MS = Date.parse("2026-10-01T00:00:00-07:00");

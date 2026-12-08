@@ -7,16 +7,18 @@ type Remaining = {
   days: number;
   hours: number;
   minutes: number;
+  seconds: number;
   expired: boolean;
 };
 
 function getRemaining(nowMs: number): Remaining {
   const ms = Math.max(0, BUNDLE_OFFER_EXPIRES_AT_MS - nowMs);
-  const totalMinutes = Math.floor(ms / 60_000);
+  const totalSeconds = Math.floor(ms / 1000);
   return {
-    days: Math.floor(totalMinutes / (60 * 24)),
-    hours: Math.floor((totalMinutes % (60 * 24)) / 60),
-    minutes: totalMinutes % 60,
+    days: Math.floor(totalSeconds / 86_400),
+    hours: Math.floor((totalSeconds % 86_400) / 3600),
+    minutes: Math.floor((totalSeconds % 3600) / 60),
+    seconds: totalSeconds % 60,
     expired: ms <= 0,
   };
 }
@@ -27,18 +29,18 @@ function pad2(n: number): string {
 
 function TimeUnit({ value, label }: { value: string; label: string }) {
   return (
-    <div className="flex flex-col items-center min-w-[3.25rem] sm:min-w-[3.75rem]">
-      <span className="font-semibold tabular-nums text-xl sm:text-2xl text-[#f0d48f] leading-none">
+    <div className="flex flex-col items-center min-w-[2.35rem] sm:min-w-[2.75rem]">
+      <span className="font-semibold tabular-nums text-lg sm:text-xl text-[#f0d48f] leading-none">
         {value}
       </span>
-      <span className="mt-1 text-[10px] sm:text-xs uppercase tracking-wide text-[#e8e0d5]/55">
+      <span className="mt-1 text-[9px] sm:text-[10px] uppercase tracking-wide text-[#e8e0d5]/55">
         {label}
       </span>
     </div>
   );
 }
 
-/** Sticky top countdown for LDMA detector bundle offer (expires end of 8/22/26 Pacific). */
+/** Floating countdown for the Lifetime + Axiom Lite bundle (expires end of Dec 31, 2026 Pacific). */
 export function BundleOfferCountdown() {
   const [remaining, setRemaining] = useState<Remaining | null>(null);
 
@@ -49,64 +51,39 @@ export function BundleOfferCountdown() {
     return () => window.clearInterval(id);
   }, []);
 
-  // Avoid SSR/client mismatch — render a stable shell until mounted.
-  if (!remaining) {
-    return (
-      <div
-        className="mt-4 border-y border-[#d4af37]/25 bg-[#241c12]"
-        aria-hidden
-      >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 min-h-[4.5rem]" />
-      </div>
-    );
-  }
-
-  if (remaining.expired) {
-    return (
-      <div
-        className="mt-4 border-y border-[#d4af37]/25 bg-[#241c12]"
-        role="status"
-        aria-live="polite"
-      >
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3.5 text-center">
-          <p className="text-sm sm:text-base text-[#f0d48f] font-semibold">
-            Bundle offers expired. Call{" "}
-            <a
-              href="tel:+18884653717"
-              className="underline decoration-[#d4af37]/60 underline-offset-2 hover:text-[#fff3c4]"
-            >
-              (888) 465-3717
-            </a>{" "}
-            for membership options.
-          </p>
-        </div>
-      </div>
-    );
-  }
+  // Avoid SSR/client mismatch — nothing until mounted.
+  if (!remaining || remaining.expired) return null;
 
   return (
-    <div
-      className="mt-4 border-y border-[#d4af37]/25 bg-[#241c12]"
+    <aside
+      className="fixed z-[45] bottom-24 right-3 sm:right-5 md:bottom-6 pointer-events-auto"
       role="timer"
       aria-live="polite"
-      aria-label={`LDMA bundle offers expire in ${remaining.days} days, ${remaining.hours} hours, ${remaining.minutes} minutes`}
+      aria-label={`Lifetime bundle offer ends in ${remaining.days} days, ${remaining.hours} hours, ${remaining.minutes} minutes, ${remaining.seconds} seconds`}
     >
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-6">
-        <p className="text-xs sm:text-sm font-medium uppercase tracking-wide text-[#e8e0d5]/75 text-center">
-          LDMA Bundle Offers Expire In:
+      <a
+        href="#bundle-offer"
+        className="block rounded-2xl border border-[#d4af37]/45 bg-[#1a120b]/95 backdrop-blur-md shadow-[0_12px_34px_rgba(0,0,0,0.55)] px-3.5 py-3 sm:px-4 sm:py-3.5 hover:border-[#d4af37]/70 transition-colors"
+      >
+        <p className="text-[10px] sm:text-xs font-semibold uppercase tracking-[0.14em] text-[#d4af37] text-center">
+          Offer ends Dec 31
         </p>
-        <div className="flex items-center gap-3 sm:gap-4">
+        <div className="mt-2 flex items-center justify-center gap-1.5 sm:gap-2">
           <TimeUnit value={String(remaining.days)} label="Days" />
-          <span className="text-[#d4af37]/50 text-xl font-light pb-4" aria-hidden>
+          <span className="text-[#d4af37]/45 text-base font-light pb-3.5" aria-hidden>
             :
           </span>
-          <TimeUnit value={pad2(remaining.hours)} label="Hours" />
-          <span className="text-[#d4af37]/50 text-xl font-light pb-4" aria-hidden>
+          <TimeUnit value={pad2(remaining.hours)} label="Hrs" />
+          <span className="text-[#d4af37]/45 text-base font-light pb-3.5" aria-hidden>
             :
           </span>
-          <TimeUnit value={pad2(remaining.minutes)} label="Minutes" />
+          <TimeUnit value={pad2(remaining.minutes)} label="Min" />
+          <span className="text-[#d4af37]/45 text-base font-light pb-3.5" aria-hidden>
+            :
+          </span>
+          <TimeUnit value={pad2(remaining.seconds)} label="Sec" />
         </div>
-      </div>
-    </div>
+      </a>
+    </aside>
   );
 }
