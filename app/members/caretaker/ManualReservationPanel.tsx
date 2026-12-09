@@ -62,6 +62,7 @@ export function ManualReservationPanel() {
   const [quotedTotalCents, setQuotedTotalCents] = useState<number | null>(null);
   const [quotedNights, setQuotedNights] = useState<number | null>(null);
   const [quoteLoading, setQuoteLoading] = useState(false);
+  const [applyCampCredit, setApplyCampCredit] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -106,6 +107,13 @@ export function ManualReservationPanel() {
     return r.ok ? r.collectCents : 0;
   })();
   const balanceAfterCents = Math.max(0, effectiveTotalCents - collectCents);
+  const creditAvailableCents =
+    resType === "member" ? Math.max(0, memberLookup?.campCreditAvailableCents ?? 0) : 0;
+  const creditApplyCents =
+    applyCampCredit && creditAvailableCents > 0
+      ? Math.min(creditAvailableCents, Math.max(0, effectiveTotalCents - collectCents))
+      : 0;
+  const balanceAfterCreditCents = Math.max(0, balanceAfterCents - creditApplyCents);
 
   const suggestedFirstPeriodCents = useMemo(() => {
     if (!selectedSite || nights < 1 || effectiveTotalCents < 1) return null;
@@ -244,6 +252,7 @@ export function ManualReservationPanel() {
       setMemberLookup(data);
       setMemberMatches([]);
       setMemberQuery(data.memberNumber);
+      setApplyCampCredit((data.campCreditAvailableCents ?? 0) > 0);
     } catch {
       setError("Lookup failed");
     } finally {
@@ -270,6 +279,7 @@ export function ManualReservationPanel() {
       body.memberContactId = memberLookup.contactId;
       body.memberNumber = memberLookup.memberNumber;
       body.memberDisplayName = memberLookup.displayName;
+      if (creditApplyCents > 0) body.applyCampCreditCents = creditApplyCents;
     } else {
       body.guestFirstName = guestFirstName.trim();
       body.guestLastName = guestLastName.trim();
@@ -372,7 +382,17 @@ export function ManualReservationPanel() {
         setError(data.error ?? "Create failed");
         return;
       }
-      setSuccess(`Reservation created${data.invoiceNumber ? ` (${data.invoiceNumber})` : ""}.`);
+      if (typeof data.campCreditError === "string" && data.campCreditError) {
+        setError(`Reservation created, but credit was not applied: ${data.campCreditError}`);
+        return;
+      }
+      const creditNote =
+        typeof data.campCreditAppliedCents === "number" && data.campCreditAppliedCents > 0
+          ? ` Applied ${formatCentsAsCurrency(data.campCreditAppliedCents)} camp credit.`
+          : "";
+      setSuccess(
+        `Reservation created${data.invoiceNumber ? ` (${data.invoiceNumber})` : ""}.${creditNote}`
+      );
     } catch {
       setError("Create failed");
     } finally {
@@ -382,6 +402,15 @@ export function ManualReservationPanel() {
 
   async function payCard() {
     if (!validate()) return;
+    if (creditApplyCents > 0 && balanceAfterCreditCents < 1) {
+      return payCash();
+    }
+    if (creditApplyCents > 0) {
+      setError(
+        "Camp credit and card can't be combined on create yet. Uncheck Apply camp credit to charge the full stay, or create with credit and collect the rest in reservation details."
+      );
+      return;
+    }
     setSubmitting(true);
     setError(null);
     setSuccess(null);
@@ -566,15 +595,27 @@ export function ManualReservationPanel() {
               <p className="text-[#e8e0d5]">
                 ✓ {memberLookup.displayName} (#{memberLookup.memberNumber})
               </p>
-              {(memberLookup.campCreditAvailableCents ?? 0) > 0 && (
-                <p className="text-[#6dd472]">
-                  Camp credit available:{" "}
-                  <strong>{formatCentsAsCurrency(memberLookup.campCreditAvailableCents ?? 0)}</strong>
-                  <span className="text-[#e8e0d5]/60 text-xs font-normal">
-                    {" "}
-                    — create the stay, then apply it under reservation details
+              {creditAvailableCents > 0 && (
+                <label className="flex items-start gap-2 text-[#6dd472] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={applyCampCredit}
+                    onChange={(e) => setApplyCampCredit(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    Apply camp credit
+                    {creditApplyCents > 0
+                      ? ` (${formatCentsAsCurrency(creditApplyCents)} toward this stay)`
+                      : ""}
+                    <span className="block text-[#e8e0d5]/60 text-xs font-normal">
+                      {formatCentsAsCurrency(creditAvailableCents)} available
+                      {creditAvailableCents > creditApplyCents && creditApplyCents > 0
+                        ? ` · leftover ${formatCentsAsCurrency(creditAvailableCents - creditApplyCents)} stays on file`
+                        : ""}
+                    </span>
                   </span>
-                </p>
+                </label>
               )}
             </div>
           )}
@@ -673,9 +714,21 @@ export function ManualReservationPanel() {
             onChange={(e) => setOverrideReason(e.target.value)}
             className={`${inputClass} sm:col-span-2`}
           />
-          {balanceAfterCents > 0 && (
+          {collectCents === 0 && creditApplyCents < 1 && balanceAfterCents > 0 && (
             <p className="sm:col-span-2 text-xs text-amber-300/90">
               Balance after payment: {formatCentsAsCurrency(balanceAfterCents)}
+            </p>
+          )}
+          {balanceAfterCreditCents > 0 && creditApplyCents > 0 && (
+            <p className="sm:col-span-2 text-xs text-amber-300/90">
+              Balance after credit{collectCents > 0 ? " + cash" : ""}:{" "}
+              {formatCentsAsCurrency(balanceAfterCreditCents)}
+            </p>
+          )}
+          {creditApplyCents > 0 && balanceAfterCreditCents < 1 && (
+            <p className="sm:col-span-2 text-xs text-[#6dd472]">
+              {formatCentsAsCurrency(creditApplyCents)} camp credit will cover this stay
+              {collectCents > 0 ? ` along with ${formatCentsAsCurrency(collectCents)} cash` : ""}.
             </p>
           )}
         </div>
@@ -696,7 +749,7 @@ export function ManualReservationPanel() {
           </button>
         ) : (
           <>
-            {(allowsCash || collectCents === 0) && (
+            {(allowsCash || collectCents === 0 || creditApplyCents > 0) && (
               <button
                 type="button"
                 onClick={payCash}
@@ -704,19 +757,23 @@ export function ManualReservationPanel() {
                 className="px-4 py-2 bg-[#d4af37] text-[#1a120b] font-semibold rounded-lg text-sm disabled:opacity-50"
               >
                 {submitting ? <Loader2 className="w-4 h-4 animate-spin inline" /> : null}{" "}
-                {collectCents > 0
-                  ? `Record ${formatCentsAsCurrency(collectCents)} cash received`
-                  : "Create — pay on arrival"}
+                {creditApplyCents > 0 && collectCents < 1
+                  ? `Create & apply ${formatCentsAsCurrency(creditApplyCents)} credit`
+                  : collectCents > 0
+                    ? `Record ${formatCentsAsCurrency(collectCents)} cash received`
+                    : "Create — pay on arrival"}
               </button>
             )}
-            <button
-              type="button"
-              onClick={payCard}
-              disabled={submitting}
-              className="px-4 py-2 border border-[#d4af37]/50 text-[#f0d48f] font-semibold rounded-lg text-sm disabled:opacity-50"
-            >
-              Pay card
-            </button>
+            {!(creditApplyCents > 0 && balanceAfterCreditCents < 1) && (
+              <button
+                type="button"
+                onClick={payCard}
+                disabled={submitting}
+                className="px-4 py-2 border border-[#d4af37]/50 text-[#f0d48f] font-semibold rounded-lg text-sm disabled:opacity-50"
+              >
+                Pay card
+              </button>
+            )}
           </>
         )}
       </div>

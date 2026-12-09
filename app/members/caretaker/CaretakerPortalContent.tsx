@@ -545,6 +545,7 @@ export function CaretakerPortalContent({
   const [resPastDueMaintenanceCents, setResPastDueMaintenanceCents] = useState<number>(0);
   const [resPastDueMembershipCents, setResPastDueMembershipCents] = useState<number>(0);
   const [resPastDueSubmitting, setResPastDueSubmitting] = useState(false);
+  const [resApplyCampCredit, setResApplyCampCredit] = useState(true);
   const [resStayTotalOverride, setResStayTotalOverride] = useState("");
   const [resPaymentAmount, setResPaymentAmount] = useState("");
   const [resOverrideReason, setResOverrideReason] = useState("");
@@ -767,6 +768,7 @@ export function CaretakerPortalContent({
     setResMemberNumber(result.memberNumber);
     setResPastDueMaintenanceCents(0);
     setResPastDueMembershipCents(0);
+    setResApplyCampCredit((result.campCreditAvailableCents ?? 0) > 0);
   }
 
   async function handleReservationMemberLookup(e: React.FormEvent) {
@@ -860,6 +862,13 @@ export function CaretakerPortalContent({
   const resStayTotalCents = createPricingResolved?.stayTotalCents ?? resTotalCents;
   const resCollectCents = createPricingResolved?.collectCents ?? 0;
   const resBalanceAfterCents = createPricingResolved?.balanceAfterCents ?? 0;
+  const resCreditAvailableCents =
+    resType === "member" ? Math.max(0, resMemberLookup?.campCreditAvailableCents ?? 0) : 0;
+  const resCreditApplyCents =
+    resApplyCampCredit && resCreditAvailableCents > 0
+      ? Math.min(resCreditAvailableCents, Math.max(0, resStayTotalCents - resCollectCents))
+      : 0;
+  const resBalanceAfterCreditCents = Math.max(0, resBalanceAfterCents - resCreditApplyCents);
 
   const resSuggestedFirstPeriodCents = useMemo(() => {
     if (!resSelectedSite || resNights < 1 || resStayTotalCents < 1) return null;
@@ -1006,6 +1015,7 @@ export function CaretakerPortalContent({
         body.memberContactId = resMemberLookup.contactId;
         body.memberNumber = resMemberLookup.memberNumber;
         body.memberDisplayName = resMemberLookup.displayName;
+        if (resCreditApplyCents > 0) body.applyCampCreditCents = resCreditApplyCents;
       } else {
         body.guestFirstName = resGuestFirstName.trim();
         body.guestLastName = resGuestLastName.trim();
@@ -1020,6 +1030,16 @@ export function CaretakerPortalContent({
       const data = await res.json();
       if (!res.ok) {
         setResError(data.error ?? "Failed to create reservation");
+        return;
+      }
+      if (typeof data.campCreditError === "string" && data.campCreditError) {
+        setResError(`Reservation created, but credit was not applied: ${data.campCreditError}`);
+        setCreateResModalOpen(false);
+        resetCreateReservationPricing();
+        setResSiteId("");
+        setResMemberLookup(null);
+        setResMemberNumber("");
+        loadReservations();
         return;
       }
       setCreateResModalOpen(false);
@@ -1112,6 +1132,7 @@ export function CaretakerPortalContent({
         body.memberContactId = resMemberLookup.contactId;
         body.memberNumber = resMemberLookup.memberNumber;
         body.memberDisplayName = resMemberLookup.displayName;
+        if (resCreditApplyCents > 0) body.applyCampCreditCents = resCreditApplyCents;
       } else {
         body.guestFirstName = resGuestFirstName.trim();
         body.guestLastName = resGuestLastName.trim();
@@ -1126,6 +1147,16 @@ export function CaretakerPortalContent({
       const data = await res.json();
       if (!res.ok) {
         setResError(data.error ?? "Failed to create reservation");
+        return;
+      }
+      if (typeof data.campCreditError === "string" && data.campCreditError) {
+        setResError(`Reservation created, but credit was not applied: ${data.campCreditError}`);
+        setCreateResModalOpen(false);
+        resetCreateReservationPricing();
+        setResSiteId("");
+        setResMemberLookup(null);
+        setResMemberNumber("");
+        loadReservations();
         return;
       }
       setCreateResModalOpen(false);
@@ -1175,6 +1206,16 @@ export function CaretakerPortalContent({
     }
     if (resQuoteLoading) {
       setResError("Stay total is still loading — please wait a moment");
+      return;
+    }
+    if (resCreditApplyCents > 0 && resBalanceAfterCreditCents < 1) {
+      // Credit covers the stay — no card charge needed.
+      return handleCreateReservationCash(e);
+    }
+    if (resCreditApplyCents > 0) {
+      setResError(
+        "Camp credit and card can't be combined on create yet. Uncheck Apply camp credit to charge the full stay, or create with credit and collect the rest in reservation details."
+      );
       return;
     }
     setResError(null);
@@ -2931,15 +2972,27 @@ export function CaretakerPortalContent({
                       {resMemberLookup && (
                         <div className="text-sm space-y-2">
                           <p className="text-[#e8e0d5]">✓ {resMemberLookup.displayName} (#{resMemberLookup.memberNumber})</p>
-                          {(resMemberLookup.campCreditAvailableCents ?? 0) > 0 && (
-                            <p className="text-[#6dd472]">
-                              Camp credit available:{" "}
-                              <strong>{formatCentsAsCurrency(resMemberLookup.campCreditAvailableCents ?? 0)}</strong>
-                              <span className="text-[#e8e0d5]/60 text-xs font-normal">
-                                {" "}
-                                — create the stay, then apply it under reservation details
+                          {resCreditAvailableCents > 0 && (
+                            <label className="flex items-start gap-2 text-[#6dd472] cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={resApplyCampCredit}
+                                onChange={(e) => setResApplyCampCredit(e.target.checked)}
+                                className="mt-0.5"
+                              />
+                              <span>
+                                Apply camp credit
+                                {resCreditApplyCents > 0
+                                  ? ` (${formatCentsAsCurrency(resCreditApplyCents)} toward this stay)`
+                                  : ""}
+                                <span className="block text-[#e8e0d5]/60 text-xs font-normal">
+                                  {formatCentsAsCurrency(resCreditAvailableCents)} available
+                                  {resCreditAvailableCents > resCreditApplyCents && resCreditApplyCents > 0
+                                    ? ` · leftover ${formatCentsAsCurrency(resCreditAvailableCents - resCreditApplyCents)} stays on file`
+                                    : ""}
+                                </span>
                               </span>
-                            </p>
+                            </label>
                           )}
                           {(resMemberLookup.maintenanceFeesDue != null && resMemberLookup.maintenanceFeesDue > 0) || (resMemberLookup.membershipDuesOwed != null && resMemberLookup.membershipDuesOwed > 0) ? (
                             <>
@@ -3056,27 +3109,32 @@ export function CaretakerPortalContent({
                       placeholder="Reason if stay total differs from calculated"
                       className="w-full px-3 py-2 bg-[#0f0a06] border border-[#d4af37]/30 rounded-lg text-[#e8e0d5] text-sm"
                     />
-                    {resCollectCents === 0 ? (
+                    {resCollectCents === 0 && resCreditApplyCents < 1 ? (
                       <p className="text-amber-300/90 text-xs">
                         Nothing collected now — full balance of {formatCentsAsCurrency(resStayTotalCents)} due later
                         (collect in reservation details).
                       </p>
-                    ) : resBalanceAfterCents > 0 ? (
+                    ) : resBalanceAfterCreditCents > 0 ? (
                       <p className="text-amber-300/90 text-xs">
-                        Balance after this payment: {formatCentsAsCurrency(resBalanceAfterCents)} (collect later in
-                        reservation details)
+                        Balance after
+                        {resCollectCents > 0 ? " cash" : ""}
+                        {resCollectCents > 0 && resCreditApplyCents > 0 ? " +" : ""}
+                        {resCreditApplyCents > 0 ? " credit" : ""}
+                        : {formatCentsAsCurrency(resBalanceAfterCreditCents)} (collect later in reservation details)
+                      </p>
+                    ) : resCreditApplyCents > 0 ? (
+                      <p className="text-[#6dd472] text-xs">
+                        {formatCentsAsCurrency(resCreditApplyCents)} camp credit will cover this stay
+                        {resCollectCents > 0
+                          ? ` along with ${formatCentsAsCurrency(resCollectCents)} cash`
+                          : ""}
+                        .
                       </p>
                     ) : null}
                     <p className="text-[#e8e0d5]/60 text-xs">
                       Cash: only enter what you&apos;re holding now — leave blank for pay on arrival. Card checkout
                       charges the amount above, or the full stay if blank.
                     </p>
-                    {(resMemberLookup?.campCreditAvailableCents ?? 0) > 0 && (
-                      <p className="text-[#6dd472] text-xs">
-                        {formatCentsAsCurrency(resMemberLookup?.campCreditAvailableCents ?? 0)} camp credit on file —
-                        leave collect blank (or collect less), then apply credit in reservation details after create.
-                      </p>
-                    )}
                   </div>
                 )}
                 <div className="flex flex-col gap-2 pt-2">
@@ -3087,17 +3145,21 @@ export function CaretakerPortalContent({
                       </button>
                     ) : (
                       <>
-                        {(resAllowsCash || resCollectCents === 0) && (
+                        {(resAllowsCash || resCollectCents === 0 || resCreditApplyCents > 0) && (
                           <button type="button" onClick={handleCreateReservationCash} disabled={resSubmitting} className="flex-1 py-2.5 bg-[#d4af37] text-[#1a120b] font-semibold rounded-lg hover:bg-[#f0d48f] disabled:opacity-50 flex items-center justify-center gap-2">
                             {resSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                            {resCollectCents > 0
-                              ? `Record ${formatCentsAsCurrency(resCollectCents)} cash received`
-                              : "Create — pay on arrival"}
+                            {resCreditApplyCents > 0 && resCollectCents < 1
+                              ? `Create & apply ${formatCentsAsCurrency(resCreditApplyCents)} credit`
+                              : resCollectCents > 0
+                                ? `Record ${formatCentsAsCurrency(resCollectCents)} cash received`
+                                : "Create — pay on arrival"}
                           </button>
                         )}
-                        <button type="button" onClick={handleCreateReservationCard} disabled={resSubmitting} className={resAllowsCash || resCollectCents === 0 ? "flex-1 py-2.5 bg-[#2a1f14] border border-[#d4af37]/50 text-[#f0d48f] font-semibold rounded-lg hover:bg-[#d4af37]/10 disabled:opacity-50 flex items-center justify-center gap-2" : "flex-1 py-2.5 bg-[#d4af37] text-[#1a120b] font-semibold rounded-lg hover:bg-[#f0d48f] disabled:opacity-50 flex items-center justify-center gap-2"}>
-                          {resSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Pay with card
-                        </button>
+                        {!(resCreditApplyCents > 0 && resBalanceAfterCreditCents < 1) && (
+                          <button type="button" onClick={handleCreateReservationCard} disabled={resSubmitting} className={resAllowsCash || resCollectCents === 0 || resCreditApplyCents > 0 ? "flex-1 py-2.5 bg-[#2a1f14] border border-[#d4af37]/50 text-[#f0d48f] font-semibold rounded-lg hover:bg-[#d4af37]/10 disabled:opacity-50 flex items-center justify-center gap-2" : "flex-1 py-2.5 bg-[#d4af37] text-[#1a120b] font-semibold rounded-lg hover:bg-[#f0d48f] disabled:opacity-50 flex items-center justify-center gap-2"}>
+                            {resSubmitting ? <Loader2 className="w-4 h-4 animate-spin" /> : null} Pay with card
+                          </button>
+                        )}
                       </>
                     )}
                   </div>

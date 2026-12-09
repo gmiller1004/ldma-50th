@@ -20,6 +20,7 @@ import { parseReservationPricingBody, withReservationInvoice } from "@/lib/reser
 import { toDateOnlyStr } from "@/lib/reservation-dates";
 import { campTodayStr } from "@/lib/camp-time";
 import { campDefaultBillingMode } from "@/lib/camp-billing-mode";
+import { applyCampCreditToReservation } from "@/lib/camp-credit";
 
 type ReservationRow = {
   id: string;
@@ -213,6 +214,8 @@ export async function POST(request: NextRequest) {
     amountOverrideCents?: number;
     overrideReason?: string;
     campSlug?: string;
+    /** Apply this much camp credit after create (capped to available credit and balance due). */
+    applyCampCreditCents?: number;
   };
   try {
     body = await request.json();
@@ -452,6 +455,33 @@ export async function POST(request: NextRequest) {
     effectiveTotalCents: pricing.effectiveTotalCents,
   });
 
+  let campCreditAppliedCents = 0;
+  let campCreditError: string | null = null;
+  const requestedCreditCents =
+    typeof body.applyCampCreditCents === "number" && body.applyCampCreditCents > 0
+      ? Math.round(body.applyCampCreditCents)
+      : 0;
+  if (requestedCreditCents > 0) {
+    if (type !== "member" || !row.member_contact_id) {
+      campCreditError = "Camp credit can only be applied to member reservations";
+    } else {
+      const creditResult = await applyCampCreditToReservation({
+        reservationId: row.id,
+        campSlug: caretaker.campSlug,
+        amountCents: requestedCreditCents,
+        createdByContactId: caretaker.contactId,
+        recipientEmail: recipientEmail || undefined,
+        recipientDisplayName: recipientDisplayName || undefined,
+      });
+      if (creditResult.ok) {
+        campCreditAppliedCents = creditResult.appliedCents;
+      } else {
+        campCreditError = creditResult.error;
+        console.error("[caretaker] apply camp credit on create failed:", creditResult.error);
+      }
+    }
+  }
+
   syncReservationToKlaviyo(row).catch((e) => console.error("[Klaviyo] sync after create:", e));
 
   const siteNameRows = await sql`SELECT name FROM camp_sites WHERE id = ${row.site_id} LIMIT 1`;
@@ -493,11 +523,15 @@ export async function POST(request: NextRequest) {
   );
 
   return NextResponse.json(
-    rowToJson({
-      ...row,
-      site_name: siteNameStr,
-      invoice_number: row.invoice_number ?? pricing.invoiceNumber,
-    }),
+    {
+      ...rowToJson({
+        ...row,
+        site_name: siteNameStr,
+        invoice_number: row.invoice_number ?? pricing.invoiceNumber,
+      }),
+      campCreditAppliedCents,
+      ...(campCreditError ? { campCreditError } : {}),
+    },
     { status: 201 }
   );
 }
