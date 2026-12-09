@@ -12,6 +12,7 @@ type StaffRegistration = {
   memberEmail: string | null;
   status: "registered" | "waitlist";
   waitlistPosition: number | null;
+  plusOne: boolean;
   coveringStayStatus: string | null;
   coveringCheckIn: string | null;
   coveringCheckOut: string | null;
@@ -44,6 +45,8 @@ type RosterPayload = {
   session: StantonDetectorTrainingSession;
   sessions: StantonDetectorTrainingSession[];
   registeredCount: number;
+  registeredPeople?: number;
+  plusOneCount?: number;
   waitlistCount: number;
   spotsRemaining: number;
   registrations: StaffRegistration[];
@@ -68,6 +71,8 @@ export function StantonDetectorTrainingRosterPanel() {
   const [session, setSession] = useState<StantonDetectorTrainingSession | null>(null);
   const [registrations, setRegistrations] = useState<StaffRegistration[]>([]);
   const [registeredCount, setRegisteredCount] = useState(0);
+  const [registeredPeople, setRegisteredPeople] = useState(0);
+  const [plusOneCount, setPlusOneCount] = useState(0);
   const [waitlistCount, setWaitlistCount] = useState(0);
   const [spotsRemaining, setSpotsRemaining] = useState(0);
   const [memberNumber, setMemberNumber] = useState("");
@@ -77,13 +82,23 @@ export function StantonDetectorTrainingRosterPanel() {
   const [nearMissStays, setNearMissStays] = useState<NearMissStay[]>([]);
   const [pendingMemberName, setPendingMemberName] = useState<string | null>(null);
   const [linkingId, setLinkingId] = useState<string | null>(null);
+  const [plusOneBusyId, setPlusOneBusyId] = useState<string | null>(null);
 
   const applyPayload = useCallback((data: RosterPayload) => {
     setSession(data.session);
     setSessionId(data.session.id);
     setSessions(data.sessions);
-    setRegistrations(data.registrations);
+    setRegistrations(
+      (data.registrations ?? []).map((r) => ({
+        ...r,
+        plusOne: r.plusOne === true,
+      }))
+    );
     setRegisteredCount(data.registeredCount);
+    setRegisteredPeople(
+      typeof data.registeredPeople === "number" ? data.registeredPeople : data.registeredCount
+    );
+    setPlusOneCount(typeof data.plusOneCount === "number" ? data.plusOneCount : 0);
     setWaitlistCount(data.waitlistCount);
     setSpotsRemaining(data.spotsRemaining);
   }, []);
@@ -172,6 +187,36 @@ export function StantonDetectorTrainingRosterPanel() {
     }
   }
 
+  async function setPlusOne(registrationId: string, plusOne: boolean) {
+    if (!sessionId) return;
+    setPlusOneBusyId(registrationId);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await fetch("/api/members/caretaker/stanton-detector-training", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "set_plus_one",
+          sessionId,
+          registrationId,
+          plusOne,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Could not update plus-one");
+        return;
+      }
+      applyPayload(data as RosterPayload);
+      setSuccess(plusOne ? "Plus-one added (counts as a seat)." : "Plus-one removed.");
+    } catch {
+      setError("Could not update plus-one");
+    } finally {
+      setPlusOneBusyId(null);
+    }
+  }
+
   async function linkAndAdd(reservationId: string) {
     const num = memberNumber.trim();
     if (!/^\d{4,}$/.test(num) || !sessionId) return;
@@ -229,6 +274,9 @@ export function StantonDetectorTrainingRosterPanel() {
           </h2>
           <p className="text-xs text-[#e8e0d5]/55 mt-1">
             Kevin Hoagland sessions at Stanton. {registeredCount}/{session?.capacity ?? 25} seats
+            {plusOneCount > 0
+              ? ` (${registeredPeople} people · ${plusOneCount} plus-one${plusOneCount === 1 ? "" : "s"})`
+              : ""}
             {waitlistCount > 0 ? ` · ${waitlistCount} waitlist` : ""}
             {spotsRemaining > 0 ? ` · ${spotsRemaining} open` : registeredCount > 0 ? " · full" : ""}.
           </p>
@@ -402,36 +450,77 @@ export function StantonDetectorTrainingRosterPanel() {
             <div className="space-y-4">
               <div>
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-[#d4af37] mb-2">
-                  Registered ({registered.length})
+                  Registered ({registered.length}
+                  {plusOneCount > 0 ? ` · ${registeredCount} seats` : ""})
                 </h3>
                 {registered.length === 0 ? (
                   <p className="text-sm text-[#e8e0d5]/50">No one registered yet.</p>
                 ) : (
                   <ul className="divide-y divide-[#d4af37]/15 rounded border border-[#d4af37]/20 overflow-hidden">
-                    {registered.map((r, i) => (
-                      <li
-                        key={r.id}
-                        className="px-3 py-2.5 bg-[#0f0a06]/50 text-sm text-[#e8e0d5]"
-                      >
-                        <div className="flex flex-wrap justify-between gap-2">
-                          <span className="font-medium text-[#f0d48f]">
-                            {i + 1}. {r.memberName ?? "Member"}
-                            {r.memberNumber ? (
-                              <span className="text-[#e8e0d5]/55 font-normal"> #{r.memberNumber}</span>
-                            ) : null}
-                          </span>
-                          {r.memberEmail ? (
-                            <a
-                              href={`mailto:${r.memberEmail}`}
-                              className="text-xs text-[#d4af37] hover:underline"
-                            >
-                              {r.memberEmail}
-                            </a>
-                          ) : null}
-                        </div>
-                        <p className="text-xs text-[#e8e0d5]/55 mt-0.5">{stayLabel(r) || "Stay linked"}</p>
-                      </li>
-                    ))}
+                    {registered.map((r, i) => {
+                      const plusOneBlocked =
+                        !r.plusOne && spotsRemaining < 1 && plusOneBusyId !== r.id;
+                      return (
+                        <li
+                          key={r.id}
+                          className="px-3 py-2.5 bg-[#0f0a06]/50 text-sm text-[#e8e0d5]"
+                        >
+                          <div className="flex flex-wrap justify-between gap-2 items-start">
+                            <span className="font-medium text-[#f0d48f]">
+                              {i + 1}. {r.memberName ?? "Member"}
+                              {r.memberNumber ? (
+                                <span className="text-[#e8e0d5]/55 font-normal">
+                                  {" "}
+                                  #{r.memberNumber}
+                                </span>
+                              ) : null}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-3">
+                              {r.memberEmail ? (
+                                <a
+                                  href={`mailto:${r.memberEmail}`}
+                                  className="text-xs text-[#d4af37] hover:underline"
+                                >
+                                  {r.memberEmail}
+                                </a>
+                              ) : null}
+                              <label
+                                className={`inline-flex items-center gap-1.5 text-xs cursor-pointer ${
+                                  plusOneBlocked ? "text-[#e8e0d5]/40" : "text-[#e8e0d5]/80"
+                                }`}
+                                title={
+                                  plusOneBlocked
+                                    ? "No seats left for a plus-one"
+                                    : "Guest counts toward the 25-seat cap"
+                                }
+                              >
+                                {plusOneBusyId === r.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#d4af37]" />
+                                ) : (
+                                  <input
+                                    type="checkbox"
+                                    checked={r.plusOne}
+                                    disabled={
+                                      plusOneBusyId !== null ||
+                                      linkingId !== null ||
+                                      adding ||
+                                      plusOneBlocked
+                                    }
+                                    onChange={(e) => void setPlusOne(r.id, e.target.checked)}
+                                    className="rounded border-[#d4af37]/40"
+                                  />
+                                )}
+                                Plus-one
+                              </label>
+                            </div>
+                          </div>
+                          <p className="text-xs text-[#e8e0d5]/55 mt-0.5">
+                            {stayLabel(r) || "Stay linked"}
+                            {r.plusOne ? " · +1 guest seat" : ""}
+                          </p>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>

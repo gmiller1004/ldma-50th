@@ -24,3 +24,7 @@ CREATE INDEX IF NOT EXISTS stanton_detector_training_session_status_idx
 
 CREATE INDEX IF NOT EXISTS stanton_detector_training_member_idx
   ON stanton_detector_training_registrations (member_contact_id);
+
+-- Staff can mark a registered member's guest (+1). Counts toward session capacity.
+ALTER TABLE stanton_detector_training_registrations
+  ADD COLUMN IF NOT EXISTS plus_one BOOLEAN NOT NULL DEFAULT FALSE;

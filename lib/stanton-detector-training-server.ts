@@ -140,21 +140,40 @@ export async function findCoveringStantonReservation(input: {
 
 export async function countSessionRegistrations(
   sessionId: string
-): Promise<{ registered: number; waitlist: number }> {
-  if (!hasDb() || !sql) return { registered: 0, waitlist: 0 };
+): Promise<{
+  /** Seat units used by registered rows (each person + optional plus-one). Used for capacity. */
+  registered: number;
+  registeredPeople: number;
+  plusOneCount: number;
+  waitlist: number;
+}> {
+  if (!hasDb() || !sql) {
+    return { registered: 0, registeredPeople: 0, plusOneCount: 0, waitlist: 0 };
+  }
   const rows = (await sql`
-    SELECT status, COUNT(*)::int AS n
+    SELECT
+      COUNT(*) FILTER (WHERE status = 'registered')::int AS registered_people,
+      COALESCE(
+        SUM(CASE WHEN status = 'registered' AND plus_one THEN 1 ELSE 0 END),
+        0
+      )::int AS plus_one_count,
+      COUNT(*) FILTER (WHERE status = 'waitlist')::int AS waitlist
     FROM stanton_detector_training_registrations
     WHERE session_id = ${sessionId} AND status IN ('registered', 'waitlist')
-    GROUP BY status
-  `) as { status: string; n: number }[];
-  let registered = 0;
-  let waitlist = 0;
-  for (const r of rows) {
-    if (r.status === "registered") registered = r.n;
-    if (r.status === "waitlist") waitlist = r.n;
-  }
-  return { registered, waitlist };
+  `) as {
+    registered_people: number;
+    plus_one_count: number;
+    waitlist: number;
+  }[];
+  const row = rows[0];
+  const registeredPeople = row?.registered_people ?? 0;
+  const plusOneCount = row?.plus_one_count ?? 0;
+  return {
+    registered: registeredPeople + plusOneCount,
+    registeredPeople,
+    plusOneCount,
+    waitlist: row?.waitlist ?? 0,
+  };
 }
 
 export async function getMySessionRegistration(
@@ -320,6 +339,7 @@ export type StaffRegistrationRow = {
   memberEmail: string | null;
   status: "registered" | "waitlist";
   waitlistPosition: number | null;
+  plusOne: boolean;
   campReservationId: string | null;
   coveringStayStatus: string | null;
   coveringCheckIn: string | null;
@@ -342,6 +362,7 @@ export async function listSessionRegistrationsForStaff(
       r.member_name,
       r.member_email,
       r.status,
+      COALESCE(r.plus_one, false) AS plus_one,
       r.camp_reservation_id,
       r.created_at,
       CASE WHEN r.status = 'waitlist' THEN (
@@ -371,6 +392,7 @@ export async function listSessionRegistrationsForStaff(
     member_name: string | null;
     member_email: string | null;
     status: "registered" | "waitlist";
+    plus_one: boolean;
     camp_reservation_id: string | null;
     created_at: string | Date;
     waitlist_position: number | null;
@@ -389,6 +411,7 @@ export async function listSessionRegistrationsForStaff(
     memberEmail: row.member_email,
     status: row.status,
     waitlistPosition: row.waitlist_position,
+    plusOne: row.plus_one === true,
     campReservationId: row.camp_reservation_id,
     coveringStayStatus: row.covering_stay_status,
     coveringCheckIn: row.covering_check_in ? toDateOnlyStr(row.covering_check_in) : null,
@@ -396,6 +419,54 @@ export async function listSessionRegistrationsForStaff(
     coveringSiteName: row.covering_site_name,
     createdAt: typeof row.created_at === "string" ? row.created_at : row.created_at.toISOString(),
   }));
+}
+
+/**
+ * Staff: toggle plus-one guest on a registered signup. Counts as a second seat.
+ */
+export async function staffSetPlusOne(
+  sessionId: string,
+  registrationId: string,
+  plusOne: boolean
+): Promise<
+  | { ok: true }
+  | { ok: false; error: string; code?: "full" | "not_found" | "unavailable" }
+> {
+  const session = getStantonDetectorTrainingSession(sessionId);
+  if (!session) return { ok: false, error: "Session not found.", code: "not_found" };
+  if (!hasDb() || !sql) return { ok: false, error: "Unavailable.", code: "unavailable" };
+
+  const rows = (await sql`
+    SELECT id, session_id, status, COALESCE(plus_one, false) AS plus_one
+    FROM stanton_detector_training_registrations
+    WHERE id = ${registrationId}
+      AND session_id = ${sessionId}
+    LIMIT 1
+  `) as { id: string; session_id: string; status: string; plus_one: boolean }[];
+  const row = rows[0];
+  if (!row) return { ok: false, error: "Registration not found.", code: "not_found" };
+  if (row.status !== "registered") {
+    return { ok: false, error: "Plus-one is only available for registered seats (not waitlist)." };
+  }
+  if (row.plus_one === plusOne) return { ok: true };
+
+  if (plusOne) {
+    const counts = await countSessionRegistrations(sessionId);
+    if (counts.registered >= session.capacity) {
+      return {
+        ok: false,
+        error: `No seats left for a plus-one (${counts.registered}/${session.capacity} filled).`,
+        code: "full",
+      };
+    }
+  }
+
+  await sql`
+    UPDATE stanton_detector_training_registrations
+    SET plus_one = ${plusOne}, updated_at = NOW()
+    WHERE id = ${registrationId} AND session_id = ${sessionId}
+  `;
+  return { ok: true };
 }
 
 function stayDisplayName(row: {

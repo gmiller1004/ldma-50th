@@ -12,7 +12,26 @@ import {
   listSessionRegistrationsForStaff,
   staffRegisterByMemberNumber,
   staffRegisterWithReservation,
+  staffSetPlusOne,
 } from "@/lib/stanton-detector-training-server";
+
+async function rosterPayload(sessionId: string) {
+  const session = getStantonDetectorTrainingSession(sessionId);
+  const [registrations, counts] = await Promise.all([
+    listSessionRegistrationsForStaff(sessionId),
+    countSessionRegistrations(sessionId),
+  ]);
+  return {
+    session,
+    sessions: STANTON_DETECTOR_TRAINING_SESSIONS,
+    registeredCount: counts.registered,
+    registeredPeople: counts.registeredPeople,
+    plusOneCount: counts.plusOneCount,
+    waitlistCount: counts.waitlist,
+    spotsRemaining: session ? Math.max(0, session.capacity - counts.registered) : 0,
+    registrations,
+  };
+}
 
 /** Stanton caretaker or any director may manage the detector training roster. */
 async function requireStantonStaffAccess() {
@@ -48,25 +67,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "No training sessions configured" }, { status: 404 });
   }
 
-  const [registrations, counts] = await Promise.all([
-    listSessionRegistrationsForStaff(session.id),
-    countSessionRegistrations(session.id),
-  ]);
-
-  return NextResponse.json({
-    session,
-    sessions: STANTON_DETECTOR_TRAINING_SESSIONS,
-    registeredCount: counts.registered,
-    waitlistCount: counts.waitlist,
-    spotsRemaining: Math.max(0, session.capacity - counts.registered),
-    registrations,
-  });
+  return NextResponse.json(await rosterPayload(session.id));
 }
 
 /**
  * POST /api/members/caretaker/stanton-detector-training
  * Body: { action: "add", sessionId, memberNumber }
  *    or { action: "add_with_reservation", sessionId, memberNumber, reservationId }
+ *    or { action: "set_plus_one", sessionId, registrationId, plusOne }
  */
 export async function POST(request: NextRequest) {
   const gated = await requireStantonStaffAccess();
@@ -80,6 +88,8 @@ export async function POST(request: NextRequest) {
     sessionId?: string;
     memberNumber?: string;
     reservationId?: string;
+    registrationId?: string;
+    plusOne?: boolean;
   };
   try {
     body = await request.json();
@@ -88,9 +98,30 @@ export async function POST(request: NextRequest) {
   }
 
   const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim() : "";
+  if (!sessionId) {
+    return NextResponse.json({ error: "sessionId required" }, { status: 400 });
+  }
+
+  if (body.action === "set_plus_one") {
+    const registrationId =
+      typeof body.registrationId === "string" ? body.registrationId.trim() : "";
+    if (!registrationId || typeof body.plusOne !== "boolean") {
+      return NextResponse.json(
+        { error: "registrationId and plusOne (boolean) required" },
+        { status: 400 }
+      );
+    }
+    const result = await staffSetPlusOne(sessionId, registrationId, body.plusOne);
+    if (!result.ok) {
+      const status = result.code === "full" ? 409 : result.code === "not_found" ? 404 : 400;
+      return NextResponse.json({ error: result.error, code: result.code }, { status });
+    }
+    return NextResponse.json({ ok: true, ...(await rosterPayload(sessionId)) });
+  }
+
   const memberNumber = typeof body.memberNumber === "string" ? body.memberNumber.trim() : "";
-  if (!sessionId || !memberNumber) {
-    return NextResponse.json({ error: "sessionId and memberNumber required" }, { status: 400 });
+  if (!memberNumber) {
+    return NextResponse.json({ error: "memberNumber required" }, { status: 400 });
   }
 
   let result;
@@ -122,12 +153,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const [registrations, counts] = await Promise.all([
-    listSessionRegistrationsForStaff(sessionId),
-    countSessionRegistrations(sessionId),
-  ]);
-  const session = getStantonDetectorTrainingSession(sessionId);
-
   return NextResponse.json({
     ok: true,
     status: result.status,
@@ -135,10 +160,6 @@ export async function POST(request: NextRequest) {
     registrationId: result.registrationId,
     memberName: result.memberName,
     memberNumber: result.memberNumber,
-    session,
-    registeredCount: counts.registered,
-    waitlistCount: counts.waitlist,
-    spotsRemaining: session ? Math.max(0, session.capacity - counts.registered) : 0,
-    registrations,
+    ...(await rosterPayload(sessionId)),
   });
 }
