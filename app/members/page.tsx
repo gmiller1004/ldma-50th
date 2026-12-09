@@ -4,7 +4,11 @@ import { verifySessionToken } from "@/lib/session";
 import { MembersNav } from "./MembersNav";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
 import Link from "next/link";
-import { User, ChevronRight, MessageCircle, Gift } from "lucide-react";
+import { User, ChevronRight, MessageCircle, Gift, GraduationCap } from "lucide-react";
+import {
+  STANTON_DETECTOR_TRAINING_PATH,
+  upcomingStantonDetectorTrainingSessions,
+} from "@/lib/stanton-detector-training";
 
 export default async function MembersDashboardPage() {
   const cookieStore = await cookies();
@@ -13,6 +17,8 @@ export default async function MembersDashboardPage() {
 
   const session = await verifySessionToken(token);
   if (!session) redirect("/members/login");
+
+  const nextTraining = upcomingStantonDetectorTrainingSessions()[0];
 
   return (
     <>
@@ -85,6 +91,26 @@ export default async function MembersDashboardPage() {
           </div>
           <ChevronRight className="w-5 h-5 text-[#e8e0d5]/40 group-hover:text-[#d4af37] transition-colors" />
         </Link>
+
+        {nextTraining && (
+          <Link
+            href={STANTON_DETECTOR_TRAINING_PATH}
+            className="flex items-center justify-between p-4 bg-[#0f0a06]/60 border border-[#d4af37]/20 rounded-lg hover:border-[#d4af37]/40 hover:bg-[#0f0a06]/80 transition-colors group"
+          >
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-[#d4af37]/20 rounded-lg">
+                <GraduationCap className="w-5 h-5 text-[#d4af37]" />
+              </div>
+              <div>
+                <h2 className="font-semibold text-[#e8e0d5]">Free Detector Training at Stanton</h2>
+                <p className="text-sm text-[#e8e0d5]/60">
+                  Two days with Kevin Hoagland, {nextTraining.label}. {nextTraining.capacity} seats.
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="w-5 h-5 text-[#e8e0d5]/40 group-hover:text-[#d4af37] transition-colors" />
+          </Link>
+        )}
       </div>
     </>
   );

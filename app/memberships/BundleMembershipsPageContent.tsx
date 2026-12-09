@@ -1,29 +1,42 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  ArrowRight,
   ArrowRightLeft,
   BadgeCheck,
+  CalendarDays,
   Check,
   ChevronDown,
   FileText,
+  GraduationCap,
   Loader2,
   MapPin,
   MessageCircleQuestion,
   Phone,
+  Pickaxe,
   Shield,
   Sparkles,
   Tent,
   Users,
 } from "lucide-react";
 import { Breadcrumbs } from "@/components/Breadcrumbs";
-import { DetectorAcademyPromo } from "@/components/DetectorAcademyPromo";
 import { getBundleMembershipProducts, type MembershipBundleProductInfo } from "@/app/actions/membership-bundles";
 import { addMembershipToCart } from "@/app/actions/cart";
 import { useCart } from "@/context/CartContext";
 import { trackAddToCart } from "@/lib/analytics";
+import {
+  ACADEMY_PROMO_DEADLINE_LABEL,
+  DETECTOR_ACADEMY_DATES_LABEL,
+  DETECTOR_ACADEMY_DEPOSIT,
+  DETECTOR_ACADEMY_NAME,
+  DETECTOR_ACADEMY_PATH,
+  DETECTOR_ACADEMY_PRICE,
+  isAcademyPromoOpen,
+} from "@/lib/detector-academy";
 import { MEMBERSHIP_METRICS, trackMembershipMetricOnsite } from "@/lib/klaviyo-membership-browser";
 import { membershipStripeCheckoutEnabled } from "@/lib/membership-stripe-offer";
 import { BundleOfferCountdown } from "./BundleOfferCountdown";
@@ -31,6 +44,11 @@ import { MembershipQuestionModal } from "./MembershipQuestionModal";
 
 const HERO_PHOTO = {
   src: "/images/home/member-john-m.jpg",
+};
+
+const BUNDLE_FLATLAY = {
+  src: "/images/memberships/axiom-lite-bundle-flatlay.jpg",
+  alt: "The included Garrett Axiom Lite gold detector and a bag of Digger's Concentrates PayDirt, laid out with the LDMA 50th anniversary emblem",
 };
 
 const AXIOM_CUTOUT = {
@@ -47,9 +65,32 @@ const CAMP_PHOTO = {
   src: "/images/campgrounds/stanton-arizona/camp-stanton.jpg",
 };
 
+const LDMA_RETAIL = "$3,750";
+const GPAA_RETAIL = "$2,499";
+const FAMILY_LEGACY_VALUE = "$3,250";
 const DETECTOR_RETAIL = "$2,299";
 const PAYDIRT_VALUE = "$50";
+const OFFER_ENDS_LABEL = "December 31, 2026";
 const PHONE_DISPLAY = "(888) 465-3717";
+const PHONE_HREF = "tel:8884653717";
+
+const MEMBERSHIP_EXTRAS = [
+  {
+    title: "Exclusive LDMA claims",
+    body: "Camps and claims are separate, so you get both: camps to stay at and LDMA's own claims to prospect. At Stanton, the flagship camp, the claims are near camp.",
+    Icon: Pickaxe,
+  },
+  {
+    title: "200+ GPAA claims and leases",
+    body: "Your GPAA lifetime membership adds access to 200+ claims and leases nationwide, plus local chapters, events, and publications.",
+    Icon: MapPin,
+  },
+  {
+    title: "Events and partner perks",
+    body: "Digger's Dirt Parties, Gold Diggin's, and camp gatherings, with member pricing on select events when offered. Members also get equipment offers from partners.",
+    Icon: CalendarDays,
+  },
+];
 
 const DETECTOR_FEATURES = [
   "Pulse induction, a detector type built for mineral-rich gold country",
@@ -88,6 +129,30 @@ const FAMILY_LEGACY_ITEMS = [
     story: "The transfer fee is already covered.",
     plain: "Passing a membership on normally carries a fee. Yours is paid in advance, so there is nothing to pay when the time comes.",
     Icon: BadgeCheck,
+  },
+];
+
+const VALUE_STACK = [
+  {
+    title: "LDMA lifetime membership",
+    detail: "12 private campgrounds in 8 states, plus exclusive LDMA claims",
+    value: `${LDMA_RETAIL} retail`,
+  },
+  {
+    title: "GPAA lifetime membership",
+    detail: "200+ claims and leases nationwide",
+    value: `${GPAA_RETAIL} retail`,
+  },
+  {
+    title: "Family Legacy",
+    detail: "Companion, Transferability, and Pre-Paid Transfer",
+    value: `${FAMILY_LEGACY_VALUE} value`,
+    legacy: true,
+  },
+  {
+    title: "Garrett Axiom Lite gold detector",
+    detail: "Ships with your membership",
+    value: `${DETECTOR_RETAIL} retail`,
   },
 ];
 
@@ -131,6 +196,7 @@ export function BundleMembershipsPageContent() {
   const checkoutPaid = searchParams.get("paid") === "1";
   const checkoutCancelled = searchParams.get("cancelled") === "1";
   const useStripeCheckout = membershipStripeCheckoutEnabled();
+  const academyOpen = isAcademyPromoOpen();
   const [product, setProduct] = useState<MembershipBundleProductInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -193,19 +259,19 @@ export function BundleMembershipsPageContent() {
 
   const priceLabel = product ? formatMoney(product.price) : null;
 
-  const faqs = useMemo(
+  const faqs = useMemo<{ q: string; a: ReactNode }[]>(
     () => [
       {
         q: "What exactly do I get?",
-        a: `${priceLabel ? `For ${priceLabel}, you` : "You"} get lifetime membership in the Lost Dutchman’s Mining Association (LDMA) and the Gold Prospectors Association of America (GPAA); the Family Legacy benefits (a Companion membership to share with anyone, Transferability to pass your membership on to a person of your choice, and a Pre-Paid Transfer so the transfer fee is already covered); a Garrett Axiom Lite gold detector (${DETECTOR_RETAIL} retail); and a bag of Digger’s Concentrates PayDirt to pan at home (${PAYDIRT_VALUE} value). Member camping is billed separately at the nightly rate.`,
+        a: `${priceLabel ? `For ${priceLabel}, you` : "You"} get lifetime membership in the Lost Dutchman’s Mining Association (LDMA) and the Gold Prospectors Association of America (GPAA); the Family Legacy benefits (a Companion membership to share with anyone, Transferability to pass your membership on to a person of your choice, and a Pre-Paid Transfer so the transfer fee is already covered); a Garrett Axiom Lite gold detector (${DETECTOR_RETAIL} retail) that ships with your membership; and a bag of Digger’s Concentrates PayDirt to pan at home (${PAYDIRT_VALUE} value).${academyOpen ? ` Join by ${ACADEMY_PROMO_DEADLINE_LABEL} and a seat at the ${DETECTOR_ACADEMY_NAME} is included too.` : ""} Member camping is billed separately at the nightly rate.`,
       },
       {
         q: "Who is behind this, and how long have you been around?",
-        a: "The Lost Dutchman’s Mining Association has been getting prospectors onto gold-bearing land since 1976. This is our 50th anniversary year. The Gold Prospectors Association of America is a national prospecting organization with claims and leases across the country, and your purchase includes a lifetime membership in both.",
+        a: "The Lost Dutchman’s Mining Association has been getting prospectors onto gold-bearing land since 1976. This is our 50th anniversary year. The Gold Prospectors Association of America is a national prospecting organization with 200+ claims and leases across the country, and your purchase includes a lifetime membership in both.",
       },
       {
         q: "What happens after I pay?",
-        a: `We email you the full contract right after your purchase. You review it and sign it, so you can see every term before your membership is finalized. If you have questions about the contract or about when your detector and PayDirt will arrive, call ${PHONE_DISPLAY}.`,
+        a: `We email you the full contract right after your purchase. You review it and sign it, so you can see every term before your membership is finalized. Your Axiom Lite and PayDirt ship with your membership. If you have questions about the contract or about when your gear will arrive, call ${PHONE_DISPLAY}.`,
       },
       {
         q: "Are there ongoing costs?",
@@ -218,6 +284,10 @@ export function BundleMembershipsPageContent() {
       {
         q: "Can I pay over time?",
         a: `Payment plans may be available. Call ${PHONE_DISPLAY} to ask about them before you buy.`,
+      },
+      {
+        q: "Are the campgrounds and the claims the same place?",
+        a: "No. Camps and claims are separate, so you get both. The 12 LDMA campgrounds are where you stay. LDMA’s exclusive claims are separate ground to prospect, and at Stanton they are near camp. Your GPAA membership adds access to 200+ claims and leases nationwide.",
       },
       {
         q: "Who can I share the Companion membership with?",
@@ -233,18 +303,39 @@ export function BundleMembershipsPageContent() {
       },
       {
         q: "Is it worth it if I only camp a few times a year?",
-        a: "Your lifetime membership covers more than camping: access to 12 private campgrounds, additional GPAA claims and leases nationwide, the Garrett Axiom Lite detector, and PayDirt to pan at home. When you do camp, compare the member nightly rate with what you usually pay for a campsite.",
+        a: "Your lifetime membership covers more than camping: access to 12 private campgrounds, 200+ GPAA claims and leases nationwide, the Garrett Axiom Lite detector, and PayDirt to pan at home. When you do camp, compare the member nightly rate with what you usually pay for a campsite.",
       },
       {
         q: "What is the Garrett Axiom Lite?",
-        a: `A gold detector from Garrett. It uses pulse induction, a type that works well in mineral-rich ground. It weighs 4.2 lb with the included 11×7" search coil, folds down to 25" for travel, and runs on a built-in rechargeable battery. Manufacturer retail is ${DETECTOR_RETAIL}.`,
+        a: `A gold detector from Garrett. It uses pulse induction, a type that works well in mineral-rich ground. “Lite” means the kit, not the detector: you get the same Axiom control box and performance in a leaner package with the 11×7" mono coil. It weighs 4.2 lb, folds down to 25" for travel, and runs on a built-in rechargeable battery. Manufacturer retail is ${DETECTOR_RETAIL}.`,
+      },
+      {
+        q: "How long is the Axiom Lite included?",
+        a: `The Axiom Lite comes with the bundle through ${OFFER_ENDS_LABEL}, while this allotment of detectors lasts.`,
+      },
+      {
+        q: "Can I join GPAA on its own?",
+        a: (
+          <>
+            Yes. Gold Prospectors Association of America lifetime membership is also available on its own at{" "}
+            <a
+              href="https://gpaalifetime.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#f0d48f] font-semibold underline underline-offset-2"
+            >
+              gpaalifetime.com
+            </a>
+            . It does not include the 12 private LDMA campgrounds.
+          </>
+        ),
       },
       {
         q: "Can I talk to someone before I buy?",
         a: `Yes. Call ${PHONE_DISPLAY}.`,
       },
     ],
-    [priceLabel]
+    [priceLabel, academyOpen]
   );
 
   async function handleCheckout() {
@@ -318,7 +409,7 @@ export function BundleMembershipsPageContent() {
     <>
       <BundleOfferCountdown />
 
-      {/* Hero */}
+      {/* Hero: one headline, one sentence, one CTA group, one visual */}
       <section className="relative overflow-hidden">
         <div className="absolute inset-0" aria-hidden="true">
           <Image
@@ -333,7 +424,7 @@ export function BundleMembershipsPageContent() {
           <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-[#1a120b] to-transparent" />
         </div>
 
-        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-10 md:pb-14">
+        <div className="relative max-w-6xl mx-auto px-4 sm:px-6 pt-6 pb-12 md:pb-16">
           <Breadcrumbs items={[{ label: "Home", href: "/" }, { label: "Membership" }]} />
 
           {checkoutPaid && (
@@ -348,62 +439,49 @@ export function BundleMembershipsPageContent() {
             </div>
           )}
 
-          <div className="mt-6 grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] gap-x-10 gap-y-7 items-start">
+          <div className="mt-6 grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)] lg:items-center">
             <div>
               <p className="text-[#d4af37] text-xs sm:text-sm font-semibold tracking-[0.2em] uppercase">
-                Lifetime membership · Since 1976
+                Lifetime membership · Wrapping up Dec 31
               </p>
-              <h1 className="mt-3 font-serif text-4xl sm:text-5xl lg:text-6xl font-semibold leading-[1.05] text-[#f5efe4]">
-                Camp and prospect on private gold ground,{" "}
-                <em className="text-[#d4af37] font-medium">for life.</em>
+              <h1 className="mt-3 font-serif text-4xl sm:text-5xl xl:text-6xl font-semibold leading-[1.05] text-balance text-[#f5efe4]">
+                Private prospecting camps,{" "}
+                <em className="whitespace-nowrap text-[#d4af37] font-medium">for life.</em>
               </h1>
-              <p className="mt-4 text-[#e8e0d5]/85 max-w-xl text-base sm:text-lg leading-relaxed">
-                Join the Lost Dutchman&apos;s Mining Association (LDMA) and the Gold Prospectors Association of America
-                (GPAA) for life. You get 12 private campgrounds from $6 a night, a Garrett Axiom Lite gold detector,
-                and a bag of paydirt to pan, so your first trip is covered.
+              <p className="mt-4 max-w-xl text-[#e8e0d5]/85 text-base sm:text-lg leading-relaxed">
+                Membership in both LDMA and GPAA, with a Garrett Axiom Lite gold detector included, all for one price.
               </p>
-              <DetectorAcademyPromo className="mt-5 max-w-xl" />
-            </div>
 
-            <div className="lg:row-span-2 space-y-3">
               {/* Price card */}
               <div
                 id="bundle-offer"
-                className="scroll-mt-24 rounded-2xl border border-[#d4af37]/40 bg-gradient-to-b from-[#1e1809] to-[#0d0a04] p-5 sm:p-7 shadow-[0_12px_34px_rgba(0,0,0,0.45)]"
+                className="scroll-mt-24 mt-7 max-w-xl rounded-2xl border border-[#d4af37]/40 bg-gradient-to-b from-[#1e1809] to-[#0d0a04] p-5 sm:p-6 shadow-[0_12px_34px_rgba(0,0,0,0.45)]"
               >
-                <p className="text-center text-[#e8e0d5] text-xs font-semibold tracking-[0.16em] uppercase">
-                  Lifetime membership + detector
-                </p>
                 {loading ? (
-                  <div className="mt-6 mb-4 flex items-center justify-center gap-2 text-[#e8e0d5]/70">
+                  <div className="py-5 flex items-center justify-center gap-2 text-[#e8e0d5]/70">
                     <Loader2 className="w-5 h-5 animate-spin text-[#d4af37]" />
                     Loading price...
                   </div>
                 ) : product ? (
                   <>
-                    <p className="mt-2 text-center font-serif text-6xl sm:text-7xl font-bold leading-none text-[#d4af37]">
-                      {priceLabel}
-                    </p>
-                    {product.compareAtPrice && (
-                      <p className="mt-2 text-center text-sm text-[#cfc6b8]">
-                        Everything included, bought separately: <s>{formatMoney(product.compareAtPrice)}</s>
+                    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1.5">
+                      <p className="font-serif text-5xl sm:text-6xl font-bold leading-none text-[#d4af37]">
+                        {priceLabel}
                       </p>
-                    )}
-                    {savings != null && (
-                      <p className="mt-3 text-center">
-                        <span className="inline-block rounded-full bg-[#d4af37] px-4 py-1 text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#1a120b]">
-                          You save {formatMoney(String(savings))}
-                        </span>
-                      </p>
-                    )}
+                      {product.compareAtPrice && (
+                        <p className="text-sm text-[#cfc6b8]">
+                          <s>{formatMoney(product.compareAtPrice)}</s> if bought separately
+                        </p>
+                      )}
+                    </div>
                     <div ref={heroCtaRef} className="mt-5">
                       {addToCartButton}
                     </div>
                   </>
                 ) : (
-                  <div ref={heroCtaRef} className="mt-5">
+                  <div ref={heroCtaRef}>
                     <a
-                      href="tel:8884653717"
+                      href={PHONE_HREF}
                       className="inline-flex w-full items-center justify-center py-3.5 px-4 rounded-lg bg-[#d4af37] text-[#1a120b] font-semibold hover:bg-[#f0d48f] transition-colors"
                     >
                       Call {PHONE_DISPLAY} to join
@@ -412,155 +490,66 @@ export function BundleMembershipsPageContent() {
                 )}
                 {error && <p className="mt-3 text-center text-sm text-red-300">{error}</p>}
 
-                <div className="mt-4 rounded-lg border border-[#d4af37]/60 bg-[#2c210d] px-3 py-2 text-center text-sm text-[#f5efe4]">
-                  <p className="flex items-center justify-center gap-2">
-                    <Tent className="w-4 h-4 shrink-0 text-[#d4af37]" />
-                    <span>
-                      Member camping: <strong className="text-[#d4af37]">$6</strong>/night dry ·{" "}
-                      <strong className="text-[#d4af37]">$12</strong>/night with RV hookups
-                    </span>
-                  </p>
-                  <p className="mt-0.5 text-[11px] text-[#e8e0d5]/65">Rates vary by camp; hookups at select camps.</p>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setQuestionsOpen(true)}
+                  className="mt-3 w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-lg border border-[#d4af37]/45 text-sm font-semibold text-[#f0d48f] hover:bg-[#d4af37]/10 hover:border-[#d4af37] transition-colors"
+                >
+                  <MessageCircleQuestion className="w-4 h-4" />
+                  Questions about LDMA Membership?
+                </button>
 
-                <ul className="mt-4 space-y-1.5 text-xs sm:text-sm text-[#e8e0d5]/80">
-                  <li className="flex items-start gap-2">
-                    <Shield className="w-4 h-4 mt-0.5 text-[#6dd472] shrink-0" />
-                    30-day cancellation policy
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <FileText className="w-4 h-4 mt-0.5 text-[#6dd472] shrink-0" />
-                    Contract emailed after purchase. Review and sign before activation.
-                  </li>
-                  <li className="flex items-start gap-2">
-                    <Phone className="w-4 h-4 mt-0.5 text-[#6dd472] shrink-0" />
+                <div className="mt-4 flex flex-wrap justify-center gap-x-5 gap-y-1.5 text-xs sm:text-sm text-[#e8e0d5]/75">
+                  <p className="inline-flex items-center gap-1.5">
+                    <Phone className="w-4 h-4 shrink-0 text-[#6dd472]" />
                     <span>
-                      Questions or payment plans?{" "}
-                      <a className="text-[#f0d48f] font-semibold whitespace-nowrap" href="tel:8884653717">
+                      Payment plans?{" "}
+                      <a className="text-[#f0d48f] font-semibold whitespace-nowrap" href={PHONE_HREF}>
                         {PHONE_DISPLAY}
                       </a>
                     </span>
-                  </li>
-                </ul>
+                  </p>
+                  <p className="inline-flex items-center gap-1.5">
+                    <Shield className="w-4 h-4 shrink-0 text-[#6dd472]" />
+                    30-day cancellation policy
+                  </p>
+                </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setQuestionsOpen(true)}
-                className="w-full inline-flex items-center justify-center gap-2 py-3.5 px-4 rounded-xl border-2 border-[#d4af37]/70 bg-[#0d0a04]/70 text-[#f0d48f] font-semibold hover:bg-[#d4af37]/10 hover:border-[#d4af37] transition-colors"
-              >
-                <MessageCircleQuestion className="w-5 h-5" />
-                Questions about LDMA Membership?
-              </button>
             </div>
 
-            {/* Product visual */}
-            <div className="relative overflow-hidden rounded-2xl border border-[#d4af37]/25 bg-black">
-              <div className="relative aspect-[16/8] sm:aspect-[2.1/1]">
-                <div className="absolute inset-y-0 left-0 w-[68%]">
-                  <Image
-                    src={AXIOM_CUTOUT.src}
-                    alt={AXIOM_CUTOUT.alt}
-                    fill
-                    className="object-contain"
-                    sizes="(max-width: 1024px) 70vw, 460px"
-                    priority
-                  />
-                </div>
-                <div
-                  className="absolute right-[3%] top-1/2 h-[96%] aspect-square -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(212,175,55,0.38)_0%,rgba(212,175,55,0.1)_55%,transparent_70%)]"
-                  aria-hidden="true"
+            {/* Included gear */}
+            <figure className="w-full max-w-xl lg:max-w-none overflow-hidden rounded-2xl border border-[#d4af37]/30 bg-[#0d0a04] shadow-[0_18px_50px_rgba(0,0,0,0.5)]">
+              <div className="relative aspect-[5/4] lg:aspect-square">
+                <Image
+                  src={BUNDLE_FLATLAY.src}
+                  alt={BUNDLE_FLATLAY.alt}
+                  fill
+                  className="object-cover"
+                  sizes="(max-width: 640px) 100vw, (max-width: 1024px) 576px, 520px"
+                  priority
                 />
-                <div className="absolute right-[7%] top-[8%] bottom-[8%] w-[24%]">
-                  <Image
-                    src={PAYDIRT_CUTOUT.src}
-                    alt={PAYDIRT_CUTOUT.alt}
-                    fill
-                    className="object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.6)]"
-                    sizes="(max-width: 1024px) 24vw, 150px"
-                  />
-                </div>
               </div>
-              <p className="border-t border-[#d4af37]/15 px-4 py-2.5 text-center text-[11px] sm:text-xs font-bold uppercase tracking-[0.08em] text-[#e8e0d5]">
-                Included: Garrett Axiom Lite gold detector <span className="text-[#d4af37]">+</span> Digger&apos;s
-                Concentrates PayDirt
-              </p>
-            </div>
+              <figcaption className="flex items-start gap-3 border-t border-[#d4af37]/20 px-4 py-3">
+                <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-full bg-[#d4af37] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#1a120b]">
+                  <Check className="w-3 h-3" />
+                  Included
+                </span>
+                <span className="text-sm leading-snug">
+                  <span className="block font-semibold text-[#f5efe4]">
+                    Garrett Axiom Lite gold detector + Digger&apos;s Concentrates PayDirt
+                  </span>
+                  <span className="mt-0.5 block text-xs text-[#e8e0d5]/65">
+                    Axiom Lite included while this allotment lasts.
+                  </span>
+                </span>
+              </figcaption>
+            </figure>
           </div>
         </div>
       </section>
 
-      {/* Family Legacy */}
-      <section className="py-10 md:py-14">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6">
-          <div
-            className="relative overflow-hidden rounded-3xl border-2 p-5 sm:p-8 lg:p-10 shadow-[0_0_60px_rgba(217,83,47,0.18)]"
-            style={{ borderColor: LEGACY.tag, backgroundColor: LEGACY.bg }}
-          >
-            <div
-              className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full opacity-30 blur-3xl"
-              style={{ backgroundColor: LEGACY.tag }}
-              aria-hidden="true"
-            />
-            <div className="relative flex flex-wrap items-center gap-3">
-              <span
-                className="inline-flex rounded-full px-4 py-1.5 text-xs font-extrabold uppercase tracking-[0.14em] text-white"
-                style={{ backgroundColor: LEGACY.tag }}
-              >
-                Family Legacy included
-              </span>
-              <span className="text-lg sm:text-xl font-extrabold" style={{ color: LEGACY.text }}>
-                $3,250 value
-              </span>
-            </div>
-            <h2 className="relative mt-4 font-serif text-3xl sm:text-4xl lg:text-5xl font-semibold leading-tight text-[#f5efe4]">
-              Your membership does not have to{" "}
-              <em className="font-medium" style={{ color: LEGACY.text }}>
-                stop with you.
-              </em>
-            </h2>
-            <p className="relative mt-3 max-w-3xl text-[#f5efe4]/85 sm:text-lg leading-relaxed">
-              Family Legacy is our name for three benefits that come with your lifetime membership at no extra cost.
-              Share one membership, pass yours on, and skip the transfer fee. None of it is limited to family.
-            </p>
-
-            <div className="relative mt-7 grid gap-4 md:grid-cols-3">
-              {FAMILY_LEGACY_ITEMS.map(({ title, value, story, plain, Icon }) => (
-                <div
-                  key={title}
-                  className="flex flex-col rounded-2xl border bg-[#1a0c06]/70 p-5"
-                  style={{ borderColor: `${LEGACY.tag}99` }}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <span
-                      className="flex h-11 w-11 items-center justify-center rounded-full"
-                      style={{ backgroundColor: `${LEGACY.tag}33`, color: LEGACY.text }}
-                    >
-                      <Icon className="h-5 w-5" />
-                    </span>
-                    <span
-                      className="rounded-full border px-3 py-1 text-xs font-extrabold"
-                      style={{ borderColor: LEGACY.tag, color: LEGACY.text }}
-                    >
-                      {value}
-                    </span>
-                  </div>
-                  <h3 className="mt-4 font-serif text-2xl font-semibold" style={{ color: LEGACY.text }}>
-                    {title}
-                  </h3>
-                  <p className="mt-1.5 font-semibold text-[#f5efe4] leading-snug">{story}</p>
-                  <p className="mt-2 text-sm text-[#f5efe4]/75 leading-relaxed">{plain}</p>
-                </div>
-              ))}
-            </div>
-            <p className="relative mt-5 text-sm font-semibold" style={{ color: LEGACY.text }}>
-              $1,250 + $1,250 + $750 = $3,250 in Family Legacy value, included in your membership price.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Member camping */}
-      <section className="py-4 md:py-6">
+      {/* What membership gets you */}
+      <section className="py-12 md:py-16">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
           <div className="relative overflow-hidden rounded-3xl border-2 border-[#d4af37]/60">
             <Image
@@ -576,23 +565,22 @@ export function BundleMembershipsPageContent() {
               <div>
                 <p className="inline-flex items-center gap-2 rounded-full bg-[#d4af37] px-3 py-1 text-xs font-extrabold uppercase tracking-[0.12em] text-[#1a120b]">
                   <Tent className="w-4 h-4" />
-                  Member camping
+                  What membership gets you
                 </p>
                 <h2 className="mt-3 font-serif text-3xl sm:text-4xl font-semibold text-[#f5efe4]">
-                  Camp on private gold ground from $6 a night.
+                  12 private campgrounds, from $6 a night.
                 </h2>
                 <p className="mt-2 max-w-xl text-[#e8e0d5]/85 leading-relaxed">
-                  Members have 12 private campgrounds in 8 states, set on patented mining claims. Patented claims are
-                  privately owned land with full legal title, not public land, and members camp and prospect on them.
-                  Come for a weekend or stay for weeks.
+                  Members stay at 12 private campgrounds in 8 states. Come for a weekend or settle in for the season,
+                  with a community of prospectors that goes back to 1976.
                 </p>
-                <a
+                <Link
                   href="/campgrounds"
                   className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[#f0d48f] hover:text-[#d4af37]"
                 >
                   <MapPin className="w-4 h-4" />
                   See the campgrounds
-                </a>
+                </Link>
               </div>
               <div className="grid grid-cols-2 gap-3 md:w-[22rem]">
                 <div className="rounded-2xl border border-[#d4af37]/50 bg-black/55 p-4 text-center">
@@ -606,168 +594,31 @@ export function BundleMembershipsPageContent() {
               </div>
             </div>
             <p className="relative px-6 pb-4 sm:px-9 text-xs text-[#e8e0d5]/70">
-              *Nightly rates vary by camp; hookups available at select camps.
+              *Nightly rates vary by camp; hookups available at select camps. Camping is billed separately.
             </p>
           </div>
-        </div>
-      </section>
 
-      {/* What you get and what it's worth */}
-      <section className="mt-10 md:mt-14 py-12 md:py-16 bg-[#0f3d1e]/30 border-y border-[#d4af37]/10">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 grid md:grid-cols-2 gap-10">
-          <div>
-            <p className="text-[#d4af37] text-xs font-semibold tracking-[0.2em] uppercase">What you get</p>
-            <h2 className="mt-2 font-serif text-3xl md:text-4xl text-[#f0d48f] font-bold">
-              Here is everything, and what it is worth.
-            </h2>
-            <ul className="mt-6 space-y-3 text-[#e8e0d5]/90">
-              <li className="flex gap-3">
-                <Check className="w-5 h-5 text-[#d4af37] mt-0.5 shrink-0" />
-                <span>
-                  <strong className="text-white">LDMA lifetime membership</strong>: 12 private campgrounds across 8
-                  states.
-                </span>
-              </li>
-              <li className="flex gap-3">
-                <Check className="w-5 h-5 text-[#d4af37] mt-0.5 shrink-0" />
-                <span>
-                  <strong className="text-white">GPAA lifetime membership</strong>: 93,000+ more acres of mining claims
-                  and leases across the country.
-                </span>
-              </li>
-              <li className="flex gap-3">
-                <Check className="w-5 h-5 mt-0.5 shrink-0" style={{ color: LEGACY.text }} />
-                <span>
-                  <strong style={{ color: LEGACY.text }}>Family Legacy</strong>: a Companion membership to share,
-                  Transferability to pass yours on, and a Pre-Paid Transfer.{" "}
-                  <span className="whitespace-nowrap font-bold" style={{ color: LEGACY.text }}>
-                    $3,250 value
-                  </span>
-                </span>
-              </li>
-              <li className="flex gap-3">
-                <Check className="w-5 h-5 text-[#d4af37] mt-0.5 shrink-0" />
-                <span>
-                  <strong className="text-white">Garrett Axiom Lite gold detector</strong>: 4.2 lb, with 11×7&quot;
-                  search coil.{" "}
-                  <span className="whitespace-nowrap font-bold text-[#d4af37]">{DETECTOR_RETAIL} retail</span>
-                </span>
-              </li>
-              <li className="flex gap-3">
-                <Check className="w-5 h-5 text-[#d4af37] mt-0.5 shrink-0" />
-                <span>
-                  <strong className="text-white">Digger&apos;s Concentrates PayDirt</strong>: a bag of paydirt to pan at
-                  home.{" "}
-                  <span className="whitespace-nowrap font-bold text-[#d4af37]">{PAYDIRT_VALUE} value</span>
-                </span>
-              </li>
-            </ul>
-
-            {product && (
-              <div className="mt-6 rounded-xl border border-[#d4af37]/40 bg-[#1a120b]/80 p-4">
-                {product.compareAtPrice && (
-                  <p className="flex items-baseline justify-between gap-3 text-[#e8e0d5]/85">
-                    <span>Everything above, bought separately</span>
-                    <s className="font-semibold">{formatMoney(product.compareAtPrice)}</s>
-                  </p>
-                )}
-                <p className="mt-1.5 flex items-baseline justify-between gap-3 text-[#f0d48f]">
-                  <span className="font-semibold">Your price</span>
-                  <span className="font-serif text-3xl font-bold text-[#d4af37]">{priceLabel}</span>
-                </p>
-                {savings != null && (
-                  <p className="mt-1.5 flex items-baseline justify-between gap-3 border-t border-[#d4af37]/20 pt-2 text-[#6dd472]">
-                    <span className="font-semibold">You save</span>
-                    <span className="text-lg font-bold">{formatMoney(String(savings))}</span>
-                  </p>
-                )}
-                {product.compareAtPrice && (
-                  <p className="mt-3 text-xs leading-relaxed text-[#e8e0d5]/60">
-                    The separate price is the typical retail price of everything above bought on its own, including both
-                    lifetime memberships. Camping is billed separately at the nightly rate, and $120 annual maintenance
-                    starts after your first year.
-                  </p>
-                )}
+          <div className="mt-5 grid gap-4 md:grid-cols-3">
+            {MEMBERSHIP_EXTRAS.map(({ title, body, Icon }) => (
+              <div key={title} className="rounded-2xl border border-[#d4af37]/20 bg-[#1a120b]/60 p-5">
+                <Icon className="w-5 h-5 text-[#d4af37]" />
+                <h3 className="mt-3 font-serif text-xl font-semibold text-[#f0d48f]">{title}</h3>
+                <p className="mt-1.5 text-sm text-[#e8e0d5]/80 leading-relaxed">{body}</p>
               </div>
-            )}
-          </div>
-
-          <div>
-            <h2 className="font-serif text-3xl text-[#f0d48f] font-bold">Two clubs, one lifetime membership</h2>
-            <p className="mt-3 text-[#e8e0d5]/84 text-sm sm:text-base leading-relaxed">
-              The Lost Dutchman&apos;s Mining Association has been bringing prospectors to the gold since 1976, and this
-              is our 50th anniversary year. Your purchase also makes you a lifetime member of the Gold Prospectors
-              Association of America.
-            </p>
-
-            <div className="mt-5 rounded-xl border border-[#d4af37]/20 bg-[#1a120b]/60 p-4">
-              <p className="text-[#d4af37] font-semibold text-sm">With your LDMA lifetime membership</p>
-              <ul className="mt-2 space-y-2 text-[#e8e0d5]/84 text-sm">
-                <li className="flex gap-2">
-                  <MapPin className="w-4 h-4 text-[#d4af37] mt-0.5 shrink-0" />
-                  <span>12 private campgrounds across 8 states, on patented, gold-bearing mining claims.</span>
-                </li>
-                <li className="flex gap-2">
-                  <MapPin className="w-4 h-4 text-[#d4af37] mt-0.5 shrink-0" />
-                  <span>Weekend trips or long stays, in a community of prospectors that goes back 50 years.</span>
-                </li>
-              </ul>
-            </div>
-
-            <div className="mt-4 rounded-xl border border-[#d4af37]/20 bg-[#1a120b]/60 p-4">
-              <p className="text-[#d4af37] font-semibold text-sm">With your GPAA lifetime membership</p>
-              <ul className="mt-2 space-y-2 text-[#e8e0d5]/84 text-sm">
-                <li className="flex gap-2">
-                  <MapPin className="w-4 h-4 text-[#d4af37] mt-0.5 shrink-0" />
-                  <span>
-                    93,000+ additional acres and 200+ mining claims and leases nationwide, in addition to the LDMA
-                    camps.
-                  </span>
-                </li>
-                <li className="flex gap-2">
-                  <MapPin className="w-4 h-4 text-[#d4af37] mt-0.5 shrink-0" />
-                  <span>Local chapters, events, and resources to help you pick your next place to prospect.</span>
-                </li>
-                <li className="flex gap-2">
-                  <MapPin className="w-4 h-4 text-[#d4af37] mt-0.5 shrink-0" />
-                  <span>Publications and member programs to keep you prospecting all year.</span>
-                </li>
-              </ul>
-            </div>
-
-            <div className="mt-4 rounded-xl border border-[#d4af37]/20 bg-[#1a120b]/60 p-4">
-              <p className="text-[#d4af37] font-semibold text-sm">Events, gear, and partner perks</p>
-              <p className="mt-1 text-[#e8e0d5]/82 text-sm">
-                Come to Digger&apos;s Dirt Parties, Gold Diggin&apos;s, and camp gatherings, with member pricing on
-                select events when offered. Members also get equipment offers from partners.
-              </p>
-            </div>
-
-            <p className="mt-5 text-sm text-[#e8e0d5]/70">
-              Only want the national club? Gold Prospectors Association of America lifetime membership is also available
-              on its own at{" "}
-              <a
-                href="https://gpaalifetime.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#f0d48f] font-semibold underline underline-offset-2"
-              >
-                gpaalifetime.com
-              </a>
-              .
-            </p>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* Gear: Axiom Lite + PayDirt */}
-      <section className="py-12 md:py-16">
+      {/* Included gear: Axiom Lite + PayDirt */}
+      <section className="py-12 md:py-16 bg-[#0f3d1e]/30 border-y border-[#d4af37]/10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6">
-          <h2 className="font-serif text-3xl md:text-4xl text-[#f0d48f] font-bold text-center">
-            Gear for your first trip, included
+          <p className="text-center text-[#d4af37] text-xs font-semibold tracking-[0.2em] uppercase">Included gear</p>
+          <h2 className="mt-2 font-serif text-3xl md:text-4xl text-[#f0d48f] font-bold text-center">
+            A Garrett Axiom Lite ships with your membership.
           </h2>
           <p className="mt-3 text-center text-[#e8e0d5]/78 max-w-3xl mx-auto">
-            A gold detector light enough to swing all day, and a bag of paydirt to pan when you get home.
+            Plus a bag of paydirt to pan at home. The Axiom Lite is included while this allotment lasts.
           </p>
 
           <div className="mt-8 grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-5">
@@ -791,7 +642,11 @@ export function BundleMembershipsPageContent() {
                 />
               </div>
               <div className="px-5 py-5">
-                <div className="grid sm:grid-cols-2 gap-x-8 gap-y-2">
+                <p className="text-sm text-[#e8e0d5]/86 leading-relaxed">
+                  <strong className="text-[#f0d48f]">&ldquo;Lite&rdquo; means the kit, not the detector.</strong> You get
+                  the same Axiom control box and performance in a leaner package, with the 11×7&quot; mono coil.
+                </p>
+                <div className="mt-4 grid sm:grid-cols-2 gap-x-8 gap-y-2">
                   {DETECTOR_FEATURES.map((spec) => (
                     <p key={spec} className="flex gap-2 text-[#e8e0d5]/86 text-sm">
                       <Sparkles className="w-4 h-4 text-[#d4af37] mt-0.5 shrink-0" />
@@ -848,12 +703,196 @@ export function BundleMembershipsPageContent() {
         </div>
       </section>
 
+      {/* Also included: Family Legacy, plus the Detector Academy bonus */}
+      <section className="py-12 md:py-16">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-5">
+          <div
+            className="rounded-3xl border-2 p-5 sm:p-8 lg:p-10"
+            style={{ borderColor: `${LEGACY.tag}b3`, backgroundColor: LEGACY.bg }}
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              <span
+                className="inline-flex rounded-full px-4 py-1.5 text-xs font-extrabold uppercase tracking-[0.14em] text-white"
+                style={{ backgroundColor: LEGACY.tag }}
+              >
+                Also included: Family Legacy
+              </span>
+              <span className="text-lg sm:text-xl font-extrabold" style={{ color: LEGACY.text }}>
+                {FAMILY_LEGACY_VALUE} value
+              </span>
+            </div>
+            <h2 className="mt-4 font-serif text-3xl sm:text-4xl font-semibold leading-tight text-[#f5efe4]">
+              Your membership does not have to{" "}
+              <em className="font-medium" style={{ color: LEGACY.text }}>
+                stop with you.
+              </em>
+            </h2>
+            <p className="mt-3 max-w-3xl text-[#f5efe4]/85 sm:text-lg leading-relaxed">
+              Family Legacy is our name for three benefits that come with your lifetime membership at no extra cost.
+              Share one membership, pass yours on, and skip the transfer fee. None of it is limited to family.
+            </p>
+
+            <div className="mt-7 grid gap-4 md:grid-cols-3">
+              {FAMILY_LEGACY_ITEMS.map(({ title, value, story, plain, Icon }) => (
+                <div
+                  key={title}
+                  className="flex flex-col rounded-2xl border bg-[#1a0c06]/70 p-5"
+                  style={{ borderColor: `${LEGACY.tag}99` }}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <span
+                      className="flex h-11 w-11 items-center justify-center rounded-full"
+                      style={{ backgroundColor: `${LEGACY.tag}33`, color: LEGACY.text }}
+                    >
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <span
+                      className="rounded-full border px-3 py-1 text-xs font-extrabold"
+                      style={{ borderColor: LEGACY.tag, color: LEGACY.text }}
+                    >
+                      {value}
+                    </span>
+                  </div>
+                  <h3 className="mt-4 font-serif text-2xl font-semibold" style={{ color: LEGACY.text }}>
+                    {title}
+                  </h3>
+                  <p className="mt-1.5 font-semibold text-[#f5efe4] leading-snug">{story}</p>
+                  <p className="mt-2 text-sm text-[#f5efe4]/75 leading-relaxed">{plain}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {academyOpen && (
+            <div className="grid gap-6 rounded-3xl border border-[#d4af37]/40 bg-gradient-to-b from-[#1e1809] to-[#0d0a04] p-6 sm:p-8 md:grid-cols-[13rem_minmax(0,1fr)] md:items-center md:gap-8">
+              <div className="rounded-2xl bg-[#d4af37] px-5 py-5 text-center text-[#1a120b]">
+                <GraduationCap className="mx-auto w-7 h-7" />
+                <p className="mt-2 font-serif text-2xl font-bold leading-tight">{DETECTOR_ACADEMY_DATES_LABEL}</p>
+                <p className="mt-1 text-xs font-extrabold uppercase tracking-[0.14em]">Stanton, AZ</p>
+              </div>
+              <div>
+                <p className="text-[#d4af37] text-xs font-semibold tracking-[0.2em] uppercase">
+                  Bonus on top · ${DETECTOR_ACADEMY_PRICE} value
+                </p>
+                <h2 className="mt-2 font-serif text-3xl sm:text-4xl font-semibold text-[#f5efe4]">
+                  Learn your Axiom at Detector Academy.
+                </h2>
+                <p className="mt-3 text-[#e8e0d5]/85 leading-relaxed">
+                  Join by {ACADEMY_PROMO_DEADLINE_LABEL} and your seat at the {DETECTOR_ACADEMY_NAME} is included. Four
+                  days at LDMA&apos;s Stanton camp: classroom work, a test garden, and guided hunts on claims near camp,
+                  on the same pulse-induction platform as your Axiom Lite.
+                </p>
+                <p className="mt-2 text-sm text-[#e8e0d5]/65">
+                  A ${DETECTOR_ACADEMY_DEPOSIT} deposit holds your seat and comes back as Stanton camp credit when you
+                  attend. Camping and meals are not included.
+                </p>
+                <Link
+                  href={DETECTOR_ACADEMY_PATH}
+                  className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[#f0d48f] hover:text-[#d4af37]"
+                >
+                  See the academy
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* The math */}
+      <section className="py-12 md:py-16 bg-[#0f3d1e]/30 border-y border-[#d4af37]/10">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6">
+          <p className="text-center text-[#d4af37] text-xs font-semibold tracking-[0.2em] uppercase">The math</p>
+          <h2 className="mt-2 text-center font-serif text-3xl md:text-4xl text-[#f0d48f] font-bold">
+            Here is everything, and what it is worth.
+          </h2>
+
+          <div className="mt-8 rounded-2xl border border-[#d4af37]/30 bg-[#1a120b]/80 p-5 sm:p-6">
+            <ul className="divide-y divide-[#d4af37]/15">
+              {VALUE_STACK.map(({ title, detail, value, legacy }) => (
+                <li key={title} className="flex items-start justify-between gap-4 py-3 first:pt-0">
+                  <span className="flex gap-3">
+                    <Check
+                      className="w-5 h-5 mt-0.5 shrink-0 text-[#d4af37]"
+                      style={legacy ? { color: LEGACY.text } : undefined}
+                    />
+                    <span>
+                      <strong className="block text-[#f5efe4]">{title}</strong>
+                      <span className="text-sm text-[#e8e0d5]/70">{detail}</span>
+                    </span>
+                  </span>
+                  <span
+                    className="shrink-0 whitespace-nowrap pt-0.5 text-sm font-bold text-[#d4af37]"
+                    style={legacy ? { color: LEGACY.text } : undefined}
+                  >
+                    {value}
+                  </span>
+                </li>
+              ))}
+            </ul>
+
+            {product && (
+              <div className="mt-2 space-y-1.5 border-t-2 border-[#d4af37]/40 pt-4">
+                {product.compareAtPrice && (
+                  <p className="flex items-baseline justify-between gap-3 text-[#e8e0d5]/85">
+                    <span>Typical retail, bought separately</span>
+                    <s className="font-semibold">{formatMoney(product.compareAtPrice)}</s>
+                  </p>
+                )}
+                <p className="flex items-baseline justify-between gap-3 text-[#f0d48f]">
+                  <span className="font-semibold">Your price</span>
+                  <span className="font-serif text-3xl font-bold text-[#d4af37]">{priceLabel}</span>
+                </p>
+                {savings != null && (
+                  <p className="flex items-baseline justify-between gap-3 text-[#6dd472]">
+                    <span className="font-semibold">You save</span>
+                    <span className="text-lg font-bold">{formatMoney(String(savings))}</span>
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="mt-6 rounded-xl border border-[#d4af37]/25 bg-[#0d0a04]/60 p-4">
+              <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#d4af37]">
+                Plus bonuses on top, not counted above
+              </p>
+              <ul className="mt-3 space-y-2.5 text-sm text-[#e8e0d5]/85">
+                {academyOpen && (
+                  <li className="flex items-start justify-between gap-4">
+                    <span className="flex gap-2.5">
+                      <GraduationCap className="w-4 h-4 mt-0.5 shrink-0 text-[#d4af37]" />
+                      <span>
+                        <strong className="text-[#f5efe4]">Detector Academy seat</strong>, {DETECTOR_ACADEMY_DATES_LABEL}{" "}
+                        at Stanton
+                      </span>
+                    </span>
+                    <span className="shrink-0 whitespace-nowrap font-bold text-[#d4af37]">
+                      ${DETECTOR_ACADEMY_PRICE} value
+                    </span>
+                  </li>
+                )}
+                <li className="flex items-start justify-between gap-4">
+                  <span className="flex gap-2.5">
+                    <Sparkles className="w-4 h-4 mt-0.5 shrink-0 text-[#d4af37]" />
+                    <span>
+                      <strong className="text-[#f5efe4]">Digger&apos;s Concentrates PayDirt</strong>, a bag to pan at home
+                    </span>
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap font-bold text-[#d4af37]">{PAYDIRT_VALUE} value</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <p className="mt-4 text-xs leading-relaxed text-[#e8e0d5]/60">
+            Typical retail is what each item above usually sells for on its own, including both lifetime memberships.
+            Camping is billed separately at the nightly rate, and $120 annual maintenance starts after your first year.
+          </p>
+        </div>
+      </section>
+
       {/* Before you buy + closing CTA + FAQ */}
-      <section
-        id="membership-cta"
-        ref={closingRef}
-        className="py-14 md:py-20 border-t border-[#d4af37]/10 pb-28 md:pb-20"
-      >
+      <section id="membership-cta" ref={closingRef} className="py-14 md:py-20 pb-28 md:pb-20">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 text-center">
           <h2 className="font-serif text-3xl md:text-4xl font-bold text-[#f0d48f]">Before you buy</h2>
           <p className="text-[#e8e0d5]/80 mt-4 max-w-3xl mx-auto">
@@ -868,18 +907,28 @@ export function BundleMembershipsPageContent() {
               </div>
             ))}
           </div>
-          <div className="mt-8">
+          <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
             <a
               href="#bundle-offer"
               className="inline-flex items-center justify-center gap-2 px-7 py-3 rounded-lg bg-[#d4af37] text-[#1a120b] font-semibold hover:bg-[#f0d48f] transition-colors"
             >
               Become a lifetime member
             </a>
+            <button
+              type="button"
+              onClick={() => setQuestionsOpen(true)}
+              className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg border border-[#d4af37]/45 text-sm font-semibold text-[#f0d48f] hover:bg-[#d4af37]/10 hover:border-[#d4af37] transition-colors"
+            >
+              <MessageCircleQuestion className="w-4 h-4" />
+              Ask us a question
+            </button>
           </div>
           <p className="mt-5 text-xs leading-relaxed text-[#e8e0d5]/55 max-w-3xl mx-auto">
-            *Nightly rates vary by camp; hookups available at select camps. 30-day cancellation policy · Contract
-            emailed after purchase for signature · $120 annual maintenance after year one · Prices and terms may change.
-            The included detector is offered while supplies last.
+            *Nightly rates vary by camp; hookups available at select camps. Camping is billed separately. LDMA
+            campgrounds and claims are separate, and Stanton claims are near camp. 30-day cancellation policy. Contract
+            emailed after purchase for signature before activation. $120 annual maintenance after year one. Prices and
+            terms may change. The Axiom Lite is included through {OFFER_ENDS_LABEL}, while this allotment lasts. Bundle
+            photo styled for display; the gold nuggets and holiday decorations shown are not included.
           </p>
           <div className="mt-10 text-left">
             <h3 className="font-serif text-2xl font-bold text-[#f0d48f] text-center">Questions we hear a lot</h3>
@@ -887,10 +936,11 @@ export function BundleMembershipsPageContent() {
               {faqs.map((item) => (
                 <details
                   key={item.q}
-                  className="rounded-xl border border-[#d4af37]/20 bg-[#1a120b]/60 overflow-hidden"
+                  className="group rounded-xl border border-[#d4af37]/20 bg-[#1a120b]/60 overflow-hidden"
                 >
-                  <summary className="cursor-pointer list-none px-4 py-3 text-[#f0d48f] font-semibold text-sm">
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-[#f0d48f] font-semibold text-sm">
                     {item.q}
+                    <ChevronDown className="w-4 h-4 shrink-0 text-[#d4af37]/70 transition-transform group-open:rotate-180" />
                   </summary>
                   <p className="px-4 pb-4 text-[#e8e0d5]/80 text-sm leading-relaxed">{item.a}</p>
                 </details>
