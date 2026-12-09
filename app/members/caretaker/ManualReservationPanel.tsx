@@ -27,6 +27,7 @@ type LookupResult = {
   memberNumber: string;
   displayName: string;
   email: string | null;
+  campCreditAvailableCents?: number;
 };
 
 type LookupMatch = {
@@ -222,7 +223,7 @@ export function ManualReservationPanel() {
       const res = await fetch("/api/members/caretaker/lookup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, campSlug }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -561,9 +562,21 @@ export function ManualReservationPanel() {
             </div>
           )}
           {memberLookup && (
-            <p className="text-sm text-[#e8e0d5]">
-              ✓ {memberLookup.displayName} (#{memberLookup.memberNumber})
-            </p>
+            <div className="text-sm space-y-1">
+              <p className="text-[#e8e0d5]">
+                ✓ {memberLookup.displayName} (#{memberLookup.memberNumber})
+              </p>
+              {(memberLookup.campCreditAvailableCents ?? 0) > 0 && (
+                <p className="text-[#6dd472]">
+                  Camp credit available:{" "}
+                  <strong>{formatCentsAsCurrency(memberLookup.campCreditAvailableCents ?? 0)}</strong>
+                  <span className="text-[#e8e0d5]/60 text-xs font-normal">
+                    {" "}
+                    — create the stay, then apply it under reservation details
+                  </span>
+                </p>
+              )}
+            </div>
           )}
         </div>
       ) : (

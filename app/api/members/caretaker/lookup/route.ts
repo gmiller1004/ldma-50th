@@ -7,12 +7,18 @@ import {
 } from "@/lib/salesforce";
 import { caretakerLookupFieldsFromBody } from "@/lib/member-contact-search";
 import { caretakerMaintenanceDue } from "@/lib/member-access";
+import { getCampCreditBalanceCents } from "@/lib/camp-credit";
+import { campUsesReservations } from "@/lib/reservation-camps";
 
-function memberToCaretakerJson(member: MemberLookupResult, memberNumber: string | null) {
+async function memberToCaretakerJson(
+  member: MemberLookupResult,
+  memberNumber: string | null,
+  campSlug?: string | null
+) {
   const displayName =
     [member.firstName, member.lastName].filter(Boolean).join(" ").trim() || "LDMA Member";
 
-  return {
+  const base = {
     contactId: member.contactId,
     memberNumber: memberNumber ?? "",
     displayName,
@@ -23,11 +29,20 @@ function memberToCaretakerJson(member: MemberLookupResult, memberNumber: string 
     membershipDuesOwed: member.membershipDuesOwed ?? null,
     membershipBalance: member.membershipBalance ?? null,
   };
+
+  const slug = typeof campSlug === "string" ? campSlug.trim() : "";
+  if (!slug || !campUsesReservations(slug) || !member.contactId) {
+    return base;
+  }
+
+  const campCreditAvailableCents = await getCampCreditBalanceCents(member.contactId, slug);
+  return { ...base, campCreditAvailableCents };
 }
 
 /**
  * POST /api/members/caretaker/lookup
- * Body: { memberNumber } | { email } | { phone } | { name } | { contactId } (one at a time)
+ * Body: { memberNumber } | { email } | { phone } | { name } | { contactId } (one at a time);
+ * optional campSlug — when set, includes campCreditAvailableCents for that camp.
  * Returns member info, or { multiple: true, matches } when name/email/phone matches several contacts.
  */
 export async function POST(request: NextRequest) {
@@ -43,6 +58,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
+  const campSlug = typeof body.campSlug === "string" ? body.campSlug.trim() : null;
+
   const fields = caretakerLookupFieldsFromBody(body);
   if ("contactId" in fields && fields.contactId) {
     const result = await lookupMemberByContactId(fields.contactId);
@@ -56,7 +73,9 @@ export async function POST(request: NextRequest) {
         warning: "Multiple members matched. Select the correct contact.",
       });
     }
-    return NextResponse.json(memberToCaretakerJson(result.member, result.memberNumber));
+    return NextResponse.json(
+      await memberToCaretakerJson(result.member, result.memberNumber, campSlug)
+    );
   }
 
   const { memberNumber, email, phone, name } = fields;
@@ -79,5 +98,7 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  return NextResponse.json(memberToCaretakerJson(result.member, result.memberNumber));
+  return NextResponse.json(
+    await memberToCaretakerJson(result.member, result.memberNumber, campSlug)
+  );
 }

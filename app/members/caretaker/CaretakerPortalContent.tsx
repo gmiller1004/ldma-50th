@@ -43,6 +43,8 @@ import {
 
 import { parseCaretakerLookupInput } from "@/lib/member-contact-search";
 import { campTodayStr } from "@/lib/camp-time";
+import { STANTON_DETECTOR_TRAINING_CAMP_SLUG } from "@/lib/stanton-detector-training";
+import { StantonDetectorTrainingRosterPanel } from "./StantonDetectorTrainingRosterPanel";
 
 type LookupResult = {
   contactId: string;
@@ -54,6 +56,7 @@ type LookupResult = {
   maintenanceFeesDue: number | null;
   membershipDuesOwed: number | null;
   membershipBalance: number | null;
+  campCreditAvailableCents?: number;
 };
 
 type LookupMatch = {
@@ -740,7 +743,7 @@ export function CaretakerPortalContent({
     const res = await fetch("/api/members/caretaker/lookup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify({ ...body, campSlug }),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -2509,6 +2512,8 @@ export function CaretakerPortalContent({
   if (usesReservations) {
     return (
       <div className="space-y-8 caretaker-themed">
+        {campSlug === STANTON_DETECTOR_TRAINING_CAMP_SLUG ? <StantonDetectorTrainingRosterPanel /> : null}
+
         <section className="p-4 bg-[#0f0a06]/60 border border-[#d4af37]/20 rounded-lg">
           <h2 className="font-semibold text-[#f0d48f] mb-3 flex items-center gap-2">
             <MapPin className="w-5 h-5" />
@@ -2926,6 +2931,16 @@ export function CaretakerPortalContent({
                       {resMemberLookup && (
                         <div className="text-sm space-y-2">
                           <p className="text-[#e8e0d5]">✓ {resMemberLookup.displayName} (#{resMemberLookup.memberNumber})</p>
+                          {(resMemberLookup.campCreditAvailableCents ?? 0) > 0 && (
+                            <p className="text-[#6dd472]">
+                              Camp credit available:{" "}
+                              <strong>{formatCentsAsCurrency(resMemberLookup.campCreditAvailableCents ?? 0)}</strong>
+                              <span className="text-[#e8e0d5]/60 text-xs font-normal">
+                                {" "}
+                                — create the stay, then apply it under reservation details
+                              </span>
+                            </p>
+                          )}
                           {(resMemberLookup.maintenanceFeesDue != null && resMemberLookup.maintenanceFeesDue > 0) || (resMemberLookup.membershipDuesOwed != null && resMemberLookup.membershipDuesOwed > 0) ? (
                             <>
                               <p className="text-[#f0d48f] text-xs font-medium mt-2">Membership & maintenance (Salesforce)</p>
@@ -3056,6 +3071,12 @@ export function CaretakerPortalContent({
                       Cash: only enter what you&apos;re holding now — leave blank for pay on arrival. Card checkout
                       charges the amount above, or the full stay if blank.
                     </p>
+                    {(resMemberLookup?.campCreditAvailableCents ?? 0) > 0 && (
+                      <p className="text-[#6dd472] text-xs">
+                        {formatCentsAsCurrency(resMemberLookup?.campCreditAvailableCents ?? 0)} camp credit on file —
+                        leave collect blank (or collect less), then apply credit in reservation details after create.
+                      </p>
+                    )}
                   </div>
                 )}
                 <div className="flex flex-col gap-2 pt-2">

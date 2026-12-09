@@ -7,6 +7,7 @@ import { AdminCampReservationsTab } from "./AdminCampReservationsTab";
 import { ViewAsCaretakerButton } from "./CaretakerAdminViewControls";
 import { ReservationBillingSection } from "./ReservationBillingSection";
 import { CampCreditPanel } from "./CampCreditPanel";
+import { StantonDetectorTrainingRosterPanel } from "./StantonDetectorTrainingRosterPanel";
 import { DirectorReportingSection } from "./DirectorReportingSection";
 import { formatCentsAsCurrency } from "@/lib/reservation-pricing";
 import type { PastStayBalanceItem, PaymentDueItem } from "@/lib/caretaker-site-ar";
@@ -693,6 +694,8 @@ export function CaretakerAdminDashboard() {
       <ManualReservationPanel />
 
       <CampCreditPanel />
+
+      <StantonDetectorTrainingRosterPanel />
 
       <CampCapacitySection />
 

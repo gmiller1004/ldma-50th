@@ -1,0 +1,119 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getCaretakerAccess } from "@/lib/caretaker-auth";
+import { hasDb } from "@/lib/db";
+import {
+  STANTON_DETECTOR_TRAINING_CAMP_SLUG,
+  STANTON_DETECTOR_TRAINING_SESSIONS,
+  getStantonDetectorTrainingSession,
+  upcomingStantonDetectorTrainingSessions,
+} from "@/lib/stanton-detector-training";
+import {
+  countSessionRegistrations,
+  listSessionRegistrationsForStaff,
+  staffRegisterByMemberNumber,
+} from "@/lib/stanton-detector-training-server";
+
+/** Stanton caretaker or any director may manage the detector training roster. */
+async function requireStantonStaffAccess() {
+  const access = await getCaretakerAccess();
+  if (!access) return { error: NextResponse.json({ error: "Caretaker access required" }, { status: 403 }) };
+  if (access.mode === "admin") return { access };
+  if (access.mode === "camp" && access.campSlug === STANTON_DETECTOR_TRAINING_CAMP_SLUG) {
+    return { access };
+  }
+  return {
+    error: NextResponse.json(
+      { error: "Detector training roster is only available for Stanton caretakers and directors." },
+      { status: 403 }
+    ),
+  };
+}
+
+/**
+ * GET /api/members/caretaker/stanton-detector-training?sessionId=2026-12-28
+ * Roster + counts for a session (defaults to next announced session).
+ */
+export async function GET(request: NextRequest) {
+  const gated = await requireStantonStaffAccess();
+  if ("error" in gated && gated.error) return gated.error;
+  if (!hasDb()) {
+    return NextResponse.json({ error: "Database not available" }, { status: 503 });
+  }
+
+  const requested = request.nextUrl.searchParams.get("sessionId")?.trim() || "";
+  const fallback = upcomingStantonDetectorTrainingSessions()[0] ?? STANTON_DETECTOR_TRAINING_SESSIONS[0];
+  const session = getStantonDetectorTrainingSession(requested) ?? fallback;
+  if (!session) {
+    return NextResponse.json({ error: "No training sessions configured" }, { status: 404 });
+  }
+
+  const [registrations, counts] = await Promise.all([
+    listSessionRegistrationsForStaff(session.id),
+    countSessionRegistrations(session.id),
+  ]);
+
+  return NextResponse.json({
+    session,
+    sessions: STANTON_DETECTOR_TRAINING_SESSIONS,
+    registeredCount: counts.registered,
+    waitlistCount: counts.waitlist,
+    spotsRemaining: Math.max(0, session.capacity - counts.registered),
+    registrations,
+  });
+}
+
+/**
+ * POST /api/members/caretaker/stanton-detector-training
+ * Body: { action: "add", sessionId, memberNumber }
+ */
+export async function POST(request: NextRequest) {
+  const gated = await requireStantonStaffAccess();
+  if ("error" in gated && gated.error) return gated.error;
+  if (!hasDb()) {
+    return NextResponse.json({ error: "Database not available" }, { status: 503 });
+  }
+
+  let body: { action?: string; sessionId?: string; memberNumber?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+  }
+
+  if (body.action !== "add") {
+    return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+  }
+
+  const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim() : "";
+  const memberNumber = typeof body.memberNumber === "string" ? body.memberNumber.trim() : "";
+  if (!sessionId || !memberNumber) {
+    return NextResponse.json({ error: "sessionId and memberNumber required" }, { status: 400 });
+  }
+
+  const result = await staffRegisterByMemberNumber(sessionId, memberNumber);
+  if (!result.ok) {
+    const status =
+      result.code === "needs_reservation" ? 409 : result.code === "session_closed" ? 400 : 400;
+    return NextResponse.json({ error: result.error, code: result.code }, { status });
+  }
+
+  const [registrations, counts] = await Promise.all([
+    listSessionRegistrationsForStaff(sessionId),
+    countSessionRegistrations(sessionId),
+  ]);
+  const session = getStantonDetectorTrainingSession(sessionId);
+
+  return NextResponse.json({
+    ok: true,
+    status: result.status,
+    waitlistPosition: result.waitlistPosition,
+    registrationId: result.registrationId,
+    memberName: result.memberName,
+    memberNumber: result.memberNumber,
+    session,
+    registeredCount: counts.registered,
+    waitlistCount: counts.waitlist,
+    spotsRemaining: session ? Math.max(0, session.capacity - counts.registered) : 0,
+    registrations,
+  });
+}
