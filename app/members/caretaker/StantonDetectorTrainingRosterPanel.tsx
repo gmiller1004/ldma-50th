@@ -19,6 +19,27 @@ type StaffRegistration = {
   createdAt: string;
 };
 
+type UnsyncedStayCandidate = {
+  id: string;
+  checkInDate: string;
+  checkOutDate: string;
+  status: string;
+  invoiceNumber: string | null;
+  displayName: string;
+  siteName: string | null;
+  reservationType: string;
+  memberNumber: string | null;
+};
+
+type NearMissStay = {
+  id: string;
+  checkInDate: string;
+  checkOutDate: string;
+  status: string;
+  invoiceNumber: string | null;
+  siteName: string | null;
+};
+
 type RosterPayload = {
   session: StantonDetectorTrainingSession;
   sessions: StantonDetectorTrainingSession[];
@@ -52,6 +73,10 @@ export function StantonDetectorTrainingRosterPanel() {
   const [memberNumber, setMemberNumber] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [unsyncedCandidates, setUnsyncedCandidates] = useState<UnsyncedStayCandidate[]>([]);
+  const [nearMissStays, setNearMissStays] = useState<NearMissStay[]>([]);
+  const [pendingMemberName, setPendingMemberName] = useState<string | null>(null);
+  const [linkingId, setLinkingId] = useState<string | null>(null);
 
   const applyPayload = useCallback((data: RosterPayload) => {
     setSession(data.session);
@@ -91,6 +116,12 @@ export function StantonDetectorTrainingRosterPanel() {
     void loadRoster();
   }, [loadRoster]);
 
+  function clearMatchHelpers() {
+    setUnsyncedCandidates([]);
+    setNearMissStays([]);
+    setPendingMemberName(null);
+  }
+
   async function addByMemberNumber() {
     const num = memberNumber.trim();
     if (!/^\d{4,}$/.test(num)) {
@@ -109,6 +140,7 @@ export function StantonDetectorTrainingRosterPanel() {
     setAdding(true);
     setError(null);
     setSuccess(null);
+    clearMatchHelpers();
     try {
       const res = await fetch("/api/members/caretaker/stanton-detector-training", {
         method: "POST",
@@ -118,10 +150,16 @@ export function StantonDetectorTrainingRosterPanel() {
       const data = await res.json();
       if (!res.ok) {
         setError(data.error ?? "Could not add member");
+        setPendingMemberName(typeof data.memberName === "string" ? data.memberName : null);
+        setUnsyncedCandidates(
+          Array.isArray(data.unsyncedCandidates) ? (data.unsyncedCandidates as UnsyncedStayCandidate[]) : []
+        );
+        setNearMissStays(Array.isArray(data.nearMissStays) ? (data.nearMissStays as NearMissStay[]) : []);
         return;
       }
       applyPayload(data as RosterPayload);
       setMemberNumber("");
+      clearMatchHelpers();
       const seat =
         data.status === "waitlist"
           ? `waitlist #${data.waitlistPosition ?? "?"}`
@@ -131,6 +169,45 @@ export function StantonDetectorTrainingRosterPanel() {
       setError("Could not add member");
     } finally {
       setAdding(false);
+    }
+  }
+
+  async function linkAndAdd(reservationId: string) {
+    const num = memberNumber.trim();
+    if (!/^\d{4,}$/.test(num) || !sessionId) return;
+    setLinkingId(reservationId);
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await fetch("/api/members/caretaker/stanton-detector-training", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "add_with_reservation",
+          sessionId,
+          memberNumber: num,
+          reservationId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Could not link stay and add member");
+        return;
+      }
+      applyPayload(data as RosterPayload);
+      setMemberNumber("");
+      clearMatchHelpers();
+      const seat =
+        data.status === "waitlist"
+          ? `waitlist #${data.waitlistPosition ?? "?"}`
+          : "a registered seat";
+      setSuccess(
+        `Linked stay + added ${data.memberName ?? "member"} (#${data.memberNumber ?? num}) — ${seat}.`
+      );
+    } catch {
+      setError("Could not link stay and add member");
+    } finally {
+      setLinkingId(null);
     }
   }
 
@@ -202,7 +279,12 @@ export function StantonDetectorTrainingRosterPanel() {
                 type="text"
                 inputMode="numeric"
                 value={memberNumber}
-                onChange={(e) => setMemberNumber(e.target.value)}
+                onChange={(e) => {
+                  setMemberNumber(e.target.value);
+                  clearMatchHelpers();
+                  setError(null);
+                  setSuccess(null);
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
@@ -210,13 +292,13 @@ export function StantonDetectorTrainingRosterPanel() {
                   }
                 }}
                 placeholder="e.g. 2871588"
-                disabled={!canAdd || adding}
+                disabled={!canAdd || adding || linkingId !== null}
                 className="w-full px-3 py-2 bg-[#0f0a06] border border-[#d4af37]/30 rounded text-[#e8e0d5] text-sm disabled:opacity-50"
               />
             </div>
             <button
               type="button"
-              disabled={!canAdd || adding || !memberNumber.trim()}
+              disabled={!canAdd || adding || linkingId !== null || !memberNumber.trim()}
               onClick={() => void addByMemberNumber()}
               className="inline-flex items-center gap-2 px-4 py-2 bg-[#d4af37] text-[#1a120b] text-sm font-semibold rounded hover:bg-[#f0d48f] disabled:opacity-50"
             >
@@ -230,12 +312,86 @@ export function StantonDetectorTrainingRosterPanel() {
             </p>
           ) : (
             <p className="text-xs text-[#e8e0d5]/50">
-              Member must have a Stanton stay covering both nights (checked in or reserved).
+              Member must have a Stanton stay covering both nights (checked in or reserved). If their
+              stay isn&apos;t linked to Salesforce, you&apos;ll get name matches to sync and add.
             </p>
           )}
 
           {error ? <p className="text-sm text-red-300">{error}</p> : null}
           {success ? <p className="text-sm text-emerald-300/90">{success}</p> : null}
+
+          {nearMissStays.length > 0 ? (
+            <div className="rounded border border-amber-500/35 bg-amber-950/20 p-3 space-y-2">
+              <p className="text-xs font-medium text-amber-100">
+                Stay on file — dates don&apos;t cover this session
+              </p>
+              <ul className="space-y-1.5">
+                {nearMissStays.map((s) => (
+                  <li key={s.id} className="text-xs text-[#e8e0d5]/80">
+                    {[
+                      s.invoiceNumber,
+                      s.siteName?.replace(/\s*—\s*/, " · "),
+                      `${s.checkInDate} → ${s.checkOutDate}`,
+                      s.status.replace(/_/g, " "),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </li>
+                ))}
+              </ul>
+              <p className="text-xs text-amber-200/70">
+                Extend checkout to {session?.checkOutOnOrAfter ?? "the morning after training"}, then
+                add again.
+              </p>
+            </div>
+          ) : null}
+
+          {unsyncedCandidates.length > 0 ? (
+            <div className="rounded border border-[#d4af37]/35 bg-[#0f0a06]/70 p-3 space-y-2">
+              <p className="text-xs font-medium text-[#f0d48f]">
+                Possible unsynced stays
+                {pendingMemberName ? ` for ${pendingMemberName}` : ""} — pick one to link & add
+              </p>
+              <ul className="space-y-2">
+                {unsyncedCandidates.map((c) => (
+                  <li
+                    key={c.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#d4af37]/20 bg-[#1a120b]/60 px-3 py-2"
+                  >
+                    <div className="text-xs text-[#e8e0d5] min-w-0">
+                      <p className="font-medium text-[#f0d48f]">
+                        {c.displayName}
+                        {c.invoiceNumber ? (
+                          <span className="text-[#e8e0d5]/55 font-normal"> · {c.invoiceNumber}</span>
+                        ) : null}
+                      </p>
+                      <p className="text-[#e8e0d5]/55 mt-0.5">
+                        {[
+                          c.siteName?.replace(/\s*—\s*/, " · "),
+                          `${c.checkInDate} → ${c.checkOutDate}`,
+                          c.status.replace(/_/g, " "),
+                          c.reservationType === "guest" ? "guest stay" : "unlinked member stay",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={linkingId !== null || adding}
+                      onClick={() => void linkAndAdd(c.id)}
+                      className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#d4af37] text-[#1a120b] text-xs font-semibold rounded hover:bg-[#f0d48f] disabled:opacity-50"
+                    >
+                      {linkingId === c.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
+                      ) : null}
+                      Link & add
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
 
           {loading ? (
             <div className="flex items-center gap-2 text-sm text-[#e8e0d5]/60 py-4">

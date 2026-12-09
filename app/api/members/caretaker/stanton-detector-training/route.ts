@@ -11,6 +11,7 @@ import {
   countSessionRegistrations,
   listSessionRegistrationsForStaff,
   staffRegisterByMemberNumber,
+  staffRegisterWithReservation,
 } from "@/lib/stanton-detector-training-server";
 
 /** Stanton caretaker or any director may manage the detector training roster. */
@@ -65,6 +66,7 @@ export async function GET(request: NextRequest) {
 /**
  * POST /api/members/caretaker/stanton-detector-training
  * Body: { action: "add", sessionId, memberNumber }
+ *    or { action: "add_with_reservation", sessionId, memberNumber, reservationId }
  */
 export async function POST(request: NextRequest) {
   const gated = await requireStantonStaffAccess();
@@ -73,15 +75,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Database not available" }, { status: 503 });
   }
 
-  let body: { action?: string; sessionId?: string; memberNumber?: string };
+  let body: {
+    action?: string;
+    sessionId?: string;
+    memberNumber?: string;
+    reservationId?: string;
+  };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
-
-  if (body.action !== "add") {
-    return NextResponse.json({ error: "Unknown action" }, { status: 400 });
   }
 
   const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim() : "";
@@ -90,11 +93,33 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "sessionId and memberNumber required" }, { status: 400 });
   }
 
-  const result = await staffRegisterByMemberNumber(sessionId, memberNumber);
+  let result;
+  if (body.action === "add") {
+    result = await staffRegisterByMemberNumber(sessionId, memberNumber);
+  } else if (body.action === "add_with_reservation") {
+    const reservationId = typeof body.reservationId === "string" ? body.reservationId.trim() : "";
+    if (!reservationId) {
+      return NextResponse.json({ error: "reservationId required" }, { status: 400 });
+    }
+    result = await staffRegisterWithReservation(sessionId, memberNumber, reservationId);
+  } else {
+    return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+  }
+
   if (!result.ok) {
     const status =
       result.code === "needs_reservation" ? 409 : result.code === "session_closed" ? 400 : 400;
-    return NextResponse.json({ error: result.error, code: result.code }, { status });
+    return NextResponse.json(
+      {
+        error: result.error,
+        code: result.code,
+        memberName: result.memberName,
+        memberNumber: result.memberNumber,
+        unsyncedCandidates: result.unsyncedCandidates ?? [],
+        nearMissStays: result.nearMissStays ?? [],
+      },
+      { status }
+    );
   }
 
   const [registrations, counts] = await Promise.all([

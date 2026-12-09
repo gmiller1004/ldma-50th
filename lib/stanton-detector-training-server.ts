@@ -23,6 +23,30 @@ export type CoveringStantonReservation = {
   invoiceNumber: string | null;
 };
 
+/** Unsynced / loosely named covering stay staff can link to a Salesforce member. */
+export type UnsyncedStayCandidate = {
+  id: string;
+  checkInDate: string;
+  checkOutDate: string;
+  status: string;
+  invoiceNumber: string | null;
+  displayName: string;
+  siteName: string | null;
+  reservationType: string;
+  memberNumber: string | null;
+  memberContactId: string | null;
+};
+
+/** Stay for this member that is in camp but does not cover the session nights. */
+export type NearMissStay = {
+  id: string;
+  checkInDate: string;
+  checkOutDate: string;
+  status: string;
+  invoiceNumber: string | null;
+  siteName: string | null;
+};
+
 export type StantonDetectorTrainingMemberContext = {
   member: MemberLookupResult & { contactId: string };
   memberNumber: string;
@@ -374,9 +398,162 @@ export async function listSessionRegistrationsForStaff(
   }));
 }
 
+function stayDisplayName(row: {
+  member_display_name: string | null;
+  guest_first_name: string | null;
+  guest_last_name: string | null;
+}): string {
+  const memberName = row.member_display_name?.trim();
+  if (memberName) return memberName;
+  return [row.guest_first_name, row.guest_last_name].filter(Boolean).join(" ").trim() || "Guest";
+}
+
+function nameTokensMatch(stayName: string, displayName: string): boolean {
+  const stay = stayName.toLowerCase().trim();
+  const tokens = displayName
+    .toLowerCase()
+    .split(/\s+/)
+    .map((t) => t.replace(/[^a-z]/g, ""))
+    .filter((t) => t.length > 1);
+  if (tokens.length === 0 || !stay) return false;
+  const last = tokens[tokens.length - 1]!;
+  if (!stay.includes(last)) return false;
+  if (tokens.length === 1) return true;
+  const first = tokens[0]!;
+  // Accept last-name-only hits; prefer first+last when both present on the stay
+  return stay.includes(first) || tokens.length === 1;
+}
+
 /**
- * Staff covering-stay lookup: contact/number first, then orphaned seasonal stays
- * matching display name (common when imports left member ids blank).
+ * Covering Stanton stays that look like this member by name but aren't linked
+ * (or are guest stays). Staff pick one to sync + add.
+ */
+export async function findUnsyncedCoveringStayCandidates(input: {
+  displayName: string;
+  session: StantonDetectorTrainingSession;
+  /** Exclude stays already owned by this Salesforce contact. */
+  excludeContactId?: string | null;
+}): Promise<UnsyncedStayCandidate[]> {
+  if (!hasDb() || !sql) return [];
+  const name = input.displayName.trim();
+  if (name.length < 3) return [];
+  const lastToken =
+    name
+      .split(/\s+/)
+      .map((t) => t.replace(/[^a-zA-Z]/g, ""))
+      .filter((t) => t.length > 1)
+      .pop() ?? name;
+  if (lastToken.length < 2) return [];
+
+  const rows = (await sql`
+    SELECT r.id, r.check_in_date, r.check_out_date, r.status, r.invoice_number,
+           r.member_display_name, r.guest_first_name, r.guest_last_name,
+           r.reservation_type, r.member_number, r.member_contact_id, s.name AS site_name
+    FROM camp_reservations r
+    LEFT JOIN camp_sites s ON s.id = r.site_id
+    WHERE r.camp_slug = ${STANTON_DETECTOR_TRAINING_CAMP_SLUG}
+      AND r.status IN ('reserved', 'confirmed', 'checked_in', 'pending')
+      AND r.check_in_date <= ${input.session.checkInOnOrBefore}
+      AND r.check_out_date >= ${input.session.checkOutOnOrAfter}
+      AND (
+        r.member_contact_id IS NULL OR TRIM(r.member_contact_id) = ''
+        OR r.reservation_type = 'guest'
+      )
+      AND (
+        r.member_display_name ILIKE ${"%" + lastToken + "%"}
+        OR r.guest_last_name ILIKE ${"%" + lastToken + "%"}
+        OR CONCAT(COALESCE(r.guest_first_name, ''), ' ', COALESCE(r.guest_last_name, ''))
+          ILIKE ${"%" + lastToken + "%"}
+      )
+    ORDER BY r.check_in_date ASC
+    LIMIT 25
+  `) as {
+    id: string;
+    check_in_date: string | Date;
+    check_out_date: string | Date;
+    status: string;
+    invoice_number: string | null;
+    member_display_name: string | null;
+    guest_first_name: string | null;
+    guest_last_name: string | null;
+    reservation_type: string;
+    member_number: string | null;
+    member_contact_id: string | null;
+    site_name: string | null;
+  }[];
+
+  const exclude = input.excludeContactId?.trim() || null;
+  const out: UnsyncedStayCandidate[] = [];
+  for (const row of rows) {
+    if (exclude && row.member_contact_id?.trim() === exclude) continue;
+    const displayName = stayDisplayName(row);
+    if (!nameTokensMatch(displayName, name)) continue;
+    const checkIn = toDateOnlyStr(row.check_in_date);
+    const checkOut = toDateOnlyStr(row.check_out_date);
+    if (!reservationCoversSession(checkIn, checkOut, input.session)) continue;
+    out.push({
+      id: row.id,
+      checkInDate: checkIn,
+      checkOutDate: checkOut,
+      status: row.status,
+      invoiceNumber: row.invoice_number,
+      displayName,
+      siteName: row.site_name,
+      reservationType: row.reservation_type,
+      memberNumber: row.member_number,
+      memberContactId: row.member_contact_id,
+    });
+  }
+  return out;
+}
+
+async function findNearMissStaysForMember(input: {
+  contactId: string;
+  memberNumber: string | null;
+  session: StantonDetectorTrainingSession;
+}): Promise<NearMissStay[]> {
+  if (!hasDb() || !sql) return [];
+  const memberNumber = input.memberNumber?.trim() || null;
+  const rows = (await sql`
+    SELECT r.id, r.check_in_date, r.check_out_date, r.status, r.invoice_number, s.name AS site_name
+    FROM camp_reservations r
+    LEFT JOIN camp_sites s ON s.id = r.site_id
+    WHERE r.camp_slug = ${STANTON_DETECTOR_TRAINING_CAMP_SLUG}
+      AND r.status IN ('reserved', 'confirmed', 'checked_in', 'pending')
+      AND (
+        r.member_contact_id = ${input.contactId}
+        OR (${memberNumber}::text IS NOT NULL AND r.member_number = ${memberNumber})
+      )
+    ORDER BY r.check_out_date DESC
+    LIMIT 5
+  `) as {
+    id: string;
+    check_in_date: string | Date;
+    check_out_date: string | Date;
+    status: string;
+    invoice_number: string | null;
+    site_name: string | null;
+  }[];
+
+  return rows
+    .map((row) => {
+      const checkIn = toDateOnlyStr(row.check_in_date);
+      const checkOut = toDateOnlyStr(row.check_out_date);
+      return {
+        id: row.id,
+        checkInDate: checkIn,
+        checkOutDate: checkOut,
+        status: row.status,
+        invoiceNumber: row.invoice_number,
+        siteName: row.site_name,
+      };
+    })
+    .filter((r) => !reservationCoversSession(r.checkInDate, r.checkOutDate, input.session));
+}
+
+/**
+ * Staff covering-stay lookup: contact/number first, then a single clear orphaned
+ * name match (auto). Multiple / ambiguous matches are returned separately for staff pick.
  */
 async function findCoveringStantonReservationForStaff(input: {
   contactId: string;
@@ -390,61 +567,153 @@ async function findCoveringStantonReservationForStaff(input: {
     session: input.session,
   });
   if (direct) return direct;
-  if (!hasDb() || !sql) return null;
 
-  const name = input.displayName.trim();
-  if (name.length < 3) return null;
-  const lastToken = name.split(/\s+/).filter(Boolean).pop() ?? name;
-
-  const rows = (await sql`
-    SELECT id, check_in_date, check_out_date, status, invoice_number, member_display_name
-    FROM camp_reservations
-    WHERE camp_slug = ${STANTON_DETECTOR_TRAINING_CAMP_SLUG}
-      AND status IN ('reserved', 'confirmed', 'checked_in', 'pending')
-      AND (member_contact_id IS NULL OR TRIM(member_contact_id) = '')
-      AND (member_number IS NULL OR TRIM(member_number) = '')
-      AND member_display_name ILIKE ${"%" + lastToken + "%"}
-    ORDER BY check_in_date ASC
-  `) as {
-    id: string;
-    check_in_date: string | Date;
-    check_out_date: string | Date;
-    status: string;
-    invoice_number: string | null;
-    member_display_name: string | null;
-  }[];
-
-  const nameLower = name.toLowerCase();
-  for (const row of rows) {
-    const checkIn = toDateOnlyStr(row.check_in_date);
-    const checkOut = toDateOnlyStr(row.check_out_date);
-    if (!reservationCoversSession(checkIn, checkOut, input.session)) continue;
-    const stayName = (row.member_display_name ?? "").toLowerCase();
-    if (!stayName.includes(lastToken.toLowerCase())) continue;
-    // Prefer stays that also share a first-name token when available
-    const firstToken = nameLower.split(/\s+/).filter(Boolean)[0];
-    if (firstToken && firstToken.length > 1 && !stayName.includes(firstToken) && rows.length > 1) {
-      continue;
-    }
+  const candidates = await findUnsyncedCoveringStayCandidates({
+    displayName: input.displayName,
+    session: input.session,
+    excludeContactId: input.contactId,
+  });
+  if (candidates.length === 1) {
+    const only = candidates[0]!;
     return {
-      id: row.id,
-      checkInDate: checkIn,
-      checkOutDate: checkOut,
-      status: row.status,
-      invoiceNumber: row.invoice_number,
+      id: only.id,
+      checkInDate: only.checkInDate,
+      checkOutDate: only.checkOutDate,
+      status: only.status,
+      invoiceNumber: only.invoiceNumber,
     };
   }
   return null;
 }
 
+async function linkReservationToMember(input: {
+  reservationId: string;
+  contactId: string;
+  memberNumber: string;
+  memberDisplayName: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!hasDb() || !sql) return { ok: false, error: "Database not available" };
+  const rows = (await sql`
+    SELECT id, reservation_type, member_contact_id, status, check_in_date, check_out_date
+    FROM camp_reservations
+    WHERE id = ${input.reservationId}
+      AND camp_slug = ${STANTON_DETECTOR_TRAINING_CAMP_SLUG}
+    LIMIT 1
+  `) as {
+    id: string;
+    reservation_type: string;
+    member_contact_id: string | null;
+    status: string;
+    check_in_date: string | Date;
+    check_out_date: string | Date;
+  }[];
+  const row = rows[0];
+  if (!row) return { ok: false, error: "Reservation not found" };
+  if (!["reserved", "confirmed", "checked_in", "pending"].includes(row.status)) {
+    return { ok: false, error: "That reservation is not active" };
+  }
+  const existingContact = row.member_contact_id?.trim() || "";
+  if (existingContact && existingContact !== input.contactId) {
+    return { ok: false, error: "That stay is already linked to a different Salesforce contact" };
+  }
+
+  await sql`
+    UPDATE camp_reservations
+    SET
+      reservation_type = 'member',
+      member_contact_id = ${input.contactId},
+      member_number = ${input.memberNumber},
+      member_display_name = COALESCE(NULLIF(TRIM(member_display_name), ''), ${input.memberDisplayName}),
+      updated_at = NOW()
+    WHERE id = ${input.reservationId}
+  `;
+  return { ok: true };
+}
+
+export type StaffRegisterResult =
+  | {
+      ok: true;
+      status: "registered" | "waitlist";
+      waitlistPosition: number | null;
+      registrationId: string;
+      memberName: string;
+      memberNumber: string;
+    }
+  | {
+      ok: false;
+      error: string;
+      code?: "needs_reservation" | "already_registered" | "session_closed" | "unavailable";
+      memberName?: string;
+      memberNumber?: string;
+      unsyncedCandidates?: UnsyncedStayCandidate[];
+      nearMissStays?: NearMissStay[];
+    };
+
+async function insertStaffTrainingRegistration(input: {
+  sessionId: string;
+  session: StantonDetectorTrainingSession;
+  contactId: string;
+  memberNumber: string;
+  memberName: string;
+  memberEmail: string | null;
+  campReservationId: string;
+}): Promise<StaffRegisterResult> {
+  const { registered, waitlist } = await countSessionRegistrations(input.sessionId);
+  const status: "registered" | "waitlist" =
+    registered < input.session.capacity ? "registered" : "waitlist";
+  const waitlistPosition = status === "waitlist" ? waitlist + 1 : null;
+
+  try {
+    const rows = (await sql!`
+      INSERT INTO stanton_detector_training_registrations (
+        session_id, member_contact_id, member_number, member_name, member_email,
+        status, camp_reservation_id, waitlist_position
+      ) VALUES (
+        ${input.sessionId}, ${input.contactId}, ${input.memberNumber}, ${input.memberName},
+        ${input.memberEmail}, ${status}, ${input.campReservationId}, ${waitlistPosition}
+      )
+      RETURNING id, status, waitlist_position
+    `) as { id: string; status: "registered" | "waitlist"; waitlist_position: number | null }[];
+
+    const row = rows[0];
+    if (!row) return { ok: false, error: "Could not save registration.", code: "unavailable" };
+    return {
+      ok: true,
+      status: row.status,
+      waitlistPosition: row.waitlist_position,
+      registrationId: row.id,
+      memberName: input.memberName,
+      memberNumber: input.memberNumber,
+    };
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    if (msg.includes("stanton_detector_training_active_member_uidx") || msg.toLowerCase().includes("unique")) {
+      const again = await getMySessionRegistration(input.sessionId, input.contactId);
+      if (again) {
+        return {
+          ok: true,
+          status: again.status === "waitlist" ? "waitlist" : "registered",
+          waitlistPosition: again.waitlistPosition,
+          registrationId: again.id,
+          memberName: input.memberName,
+          memberNumber: input.memberNumber,
+        };
+      }
+    }
+    console.error("[stanton-detector-training] staff register failed:", e);
+    return { ok: false, error: "Could not complete signup. Please try again.", code: "unavailable" };
+  }
+}
+
 /**
  * Caretaker / director add by member number. Requires a covering Stanton stay
- * (including orphaned stays matched by name). Backfills member ids on the stay.
+ * (including a single clear orphaned name match). When no stay links, returns
+ * unsynced name matches and/or near-miss stays for staff to act on.
  */
 export async function staffRegisterByMemberNumber(
   sessionId: string,
   memberNumberRaw: string
-): Promise<RegisterResult & { memberName?: string; memberNumber?: string }> {
+): Promise<StaffRegisterResult> {
   const session = getStantonDetectorTrainingSession(sessionId);
   if (!session || session.status !== "announced") {
     return { ok: false, error: "That session is not open for signup.", code: "session_closed" };
@@ -489,10 +758,37 @@ export async function staffRegisterByMemberNumber(
     session,
   });
   if (!covering) {
+    const [unsyncedCandidates, nearMissStays] = await Promise.all([
+      findUnsyncedCoveringStayCandidates({
+        displayName: memberName,
+        session,
+        excludeContactId: member.contactId,
+      }),
+      findNearMissStaysForMember({
+        contactId: member.contactId,
+        memberNumber,
+        session,
+      }),
+    ]);
+
+    let error = `${memberName} (#${memberNumber}) needs a Stanton stay covering ${session.label} before you can add them.`;
+    if (nearMissStays.length > 0) {
+      const miss = nearMissStays[0]!;
+      error = `${memberName} (#${memberNumber}) has a Stanton stay ${miss.checkInDate} → ${miss.checkOutDate}${
+        miss.invoiceNumber ? ` (${miss.invoiceNumber})` : ""
+      }, but it does not cover ${session.label} (need check-out on or after ${session.checkOutOnOrAfter}). Extend the stay, then add them.`;
+    } else if (unsyncedCandidates.length > 0) {
+      error = `${memberName} (#${memberNumber}) has no Salesforce-linked covering stay. Pick an unsynced stay below to link and add.`;
+    }
+
     return {
       ok: false,
-      error: `${memberName} (#${memberNumber}) needs a Stanton stay covering ${session.label} before you can add them.`,
+      error,
       code: "needs_reservation",
+      memberName,
+      memberNumber,
+      unsyncedCandidates,
+      nearMissStays,
     };
   }
 
@@ -502,54 +798,114 @@ export async function staffRegisterByMemberNumber(
     SET
       member_number = COALESCE(NULLIF(TRIM(member_number), ''), ${memberNumber}),
       member_contact_id = COALESCE(NULLIF(TRIM(member_contact_id), ''), ${member.contactId}),
+      member_display_name = COALESCE(NULLIF(TRIM(member_display_name), ''), ${memberName}),
+      reservation_type = 'member',
       updated_at = NOW()
     WHERE id = ${covering.id}
   `;
 
-  const { registered, waitlist } = await countSessionRegistrations(sessionId);
-  const status: "registered" | "waitlist" = registered < session.capacity ? "registered" : "waitlist";
-  const waitlistPosition = status === "waitlist" ? waitlist + 1 : null;
+  return insertStaffTrainingRegistration({
+    sessionId,
+    session,
+    contactId: member.contactId,
+    memberNumber,
+    memberName,
+    memberEmail: member.email ?? null,
+    campReservationId: covering.id,
+  });
+}
 
-  try {
-    const rows = (await sql`
-      INSERT INTO stanton_detector_training_registrations (
-        session_id, member_contact_id, member_number, member_name, member_email,
-        status, camp_reservation_id, waitlist_position
-      ) VALUES (
-        ${sessionId}, ${member.contactId}, ${memberNumber}, ${memberName},
-        ${member.email ?? null}, ${status}, ${covering.id}, ${waitlistPosition}
-      )
-      RETURNING id, status, waitlist_position
-    `) as { id: string; status: "registered" | "waitlist"; waitlist_position: number | null }[];
+/**
+ * Staff: link a chosen covering reservation to the member (SF sync) and register.
+ */
+export async function staffRegisterWithReservation(
+  sessionId: string,
+  memberNumberRaw: string,
+  reservationIdRaw: string
+): Promise<StaffRegisterResult> {
+  const session = getStantonDetectorTrainingSession(sessionId);
+  if (!session || session.status !== "announced") {
+    return { ok: false, error: "That session is not open for signup.", code: "session_closed" };
+  }
+  if (!hasDb() || !sql) {
+    return { ok: false, error: "Registration is temporarily unavailable.", code: "unavailable" };
+  }
 
-    const row = rows[0];
-    if (!row) return { ok: false, error: "Could not save registration.", code: "unavailable" };
+  const memberNumber = memberNumberRaw.trim();
+  const reservationId = reservationIdRaw.trim();
+  if (!/^\d{4,}$/.test(memberNumber) || !reservationId) {
+    return { ok: false, error: "Member number and reservation are required.", code: "unavailable" };
+  }
+
+  const member = await lookupMember(memberNumber);
+  if (!member.valid || !member.contactId) {
+    return { ok: false, error: member.error ?? "Member number not found.", code: "unavailable" };
+  }
+
+  const memberName =
+    [member.firstName, member.lastName]
+      .filter(Boolean)
+      .map((p) => p!.charAt(0).toUpperCase() + p!.slice(1).toLowerCase())
+      .join(" ")
+      .trim() || `Member #${memberNumber}`;
+
+  const existing = await getMySessionRegistration(sessionId, member.contactId);
+  if (existing) {
     return {
       ok: true,
-      status: row.status,
-      waitlistPosition: row.waitlist_position,
-      registrationId: row.id,
+      status: existing.status === "waitlist" ? "waitlist" : "registered",
+      waitlistPosition: existing.waitlistPosition,
+      registrationId: existing.id,
       memberName,
       memberNumber,
     };
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    if (msg.includes("stanton_detector_training_active_member_uidx") || msg.toLowerCase().includes("unique")) {
-      const again = await getMySessionRegistration(sessionId, member.contactId);
-      if (again) {
-        return {
-          ok: true,
-          status: again.status === "waitlist" ? "waitlist" : "registered",
-          waitlistPosition: again.waitlistPosition,
-          registrationId: again.id,
-          memberName,
-          memberNumber,
-        };
-      }
-    }
-    console.error("[stanton-detector-training] staff register failed:", e);
-    return { ok: false, error: "Could not complete signup. Please try again.", code: "unavailable" };
   }
+
+  const stayRows = (await sql`
+    SELECT id, check_in_date, check_out_date, status
+    FROM camp_reservations
+    WHERE id = ${reservationId}
+      AND camp_slug = ${STANTON_DETECTOR_TRAINING_CAMP_SLUG}
+    LIMIT 1
+  `) as {
+    id: string;
+    check_in_date: string | Date;
+    check_out_date: string | Date;
+    status: string;
+  }[];
+  const stay = stayRows[0];
+  if (!stay) return { ok: false, error: "Reservation not found.", code: "unavailable" };
+  const checkIn = toDateOnlyStr(stay.check_in_date);
+  const checkOut = toDateOnlyStr(stay.check_out_date);
+  if (!reservationCoversSession(checkIn, checkOut, session)) {
+    return {
+      ok: false,
+      error: `That stay (${checkIn} → ${checkOut}) does not cover ${session.label}.`,
+      code: "needs_reservation",
+      memberName,
+      memberNumber,
+    };
+  }
+
+  const linked = await linkReservationToMember({
+    reservationId,
+    contactId: member.contactId,
+    memberNumber,
+    memberDisplayName: memberName,
+  });
+  if (!linked.ok) {
+    return { ok: false, error: linked.error, code: "unavailable", memberName, memberNumber };
+  }
+
+  return insertStaffTrainingRegistration({
+    sessionId,
+    session,
+    contactId: member.contactId,
+    memberNumber,
+    memberName,
+    memberEmail: member.email ?? null,
+    campReservationId: reservationId,
+  });
 }
 
 export async function cancelStantonDetectorTrainingRegistration(
