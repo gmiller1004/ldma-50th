@@ -227,24 +227,6 @@ export function StantonDetectorTrainingContent({
               </article>
             ))}
           </div>
-          <figure className="mt-5 grid items-center overflow-hidden rounded-xl border border-[#d4af37]/20 bg-[#0f0a06]/60 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-            <div className="relative aspect-[16/9]">
-              <Image
-                src={IMAGES.certificateHat}
-                alt="GPAA certificate of completion beside a Gold Trails cap"
-                fill
-                sizes="(max-width: 640px) 100vw, 400px"
-                className="object-cover"
-              />
-            </div>
-            <figcaption className="p-5 sm:p-6">
-              <p className="font-serif text-lg font-semibold text-[#f0d48f]">Finish both days, take it home</p>
-              <p className="mt-2 text-sm leading-relaxed text-[#e8e0d5]/80">
-                Complete the training and go home with a GPAA certificate of completion and a complimentary Gold Trails
-                cap.
-              </p>
-            </figcaption>
-          </figure>
         </section>
 
         <div className="grid gap-5 md:grid-cols-2">
@@ -327,6 +309,8 @@ export function StantonDetectorTrainingContent({
                 </p>
                 <Link
                   href={STANTON_DETECTOR_TRAINING_CAMP_PATH}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="mt-2 inline-block text-[#d4af37] underline underline-offset-4 hover:text-[#f0d48f]"
                 >
                   Book your campsite

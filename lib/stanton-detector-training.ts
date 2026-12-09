@@ -192,7 +192,6 @@ export const STANTON_DETECTOR_TRAINING_IMAGES = {
   gt2: "/images/stanton-detector-training/gt2.jpg",
   gt3: "/images/stanton-detector-training/gt3.jpg",
   gt4: "/images/stanton-detector-training/gt4.jpg",
-  certificateHat: "/images/stanton-detector-training/certificate-hat.jpeg",
   stantonCamp: "/images/campgrounds/stanton-arizona/camp-stanton.jpg",
 } as const;
 

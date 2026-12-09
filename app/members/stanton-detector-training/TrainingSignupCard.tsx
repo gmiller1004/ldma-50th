@@ -466,10 +466,17 @@ export function TrainingSignupCard({ session }: { session: StantonDetectorTraini
                 Tip: arrive {longDate(shiftStantonTrainingDate(session.nights[0], -1))} to be settled for the{" "}
                 {STANTON_DETECTOR_TRAINING_DAY_START} start.
               </p>
-              <Link href={STANTON_DETECTOR_TRAINING_CAMP_PATH} className={primaryButton}>
+              <Link
+                href={STANTON_DETECTOR_TRAINING_CAMP_PATH}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={primaryButton}
+              >
                 Book your Stanton stay
               </Link>
-              <p className="text-xs text-[#e8e0d5]/60">After you book, come back here to claim your seat.</p>
+              <p className="text-xs text-[#e8e0d5]/60">
+                Opens in a new tab. After you book, return here and tap &ldquo;Already booked? Check again.&rdquo;
+              </p>
               <button type="button" onClick={checkStayAgain} disabled={isBusy} className={textButton}>
                 {busy === "refresh" ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
