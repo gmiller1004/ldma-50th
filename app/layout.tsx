@@ -5,7 +5,6 @@ import { VipUpsellProvider } from "@/context/VipUpsellContext";
 import { CartDrawer } from "@/components/CartDrawer";
 import { VipUpsellModal } from "@/components/VipUpsellModal";
 import { GoogleAnalytics } from "@/components/GoogleAnalytics";
-import { ChatWidgetGate } from "@/components/ChatWidgetGate";
 import { KlaviyoOnsiteScript } from "@/components/KlaviyoOnsiteScript";
 
 // Never use Shopify store URL for site base (canonical, og:url, etc.)
@@ -68,7 +67,6 @@ export default function RootLayout({
             {children}
             <CartDrawer />
             <VipUpsellModal />
-            <ChatWidgetGate />
           </VipUpsellProvider>
         </CartProvider>
       </body>
