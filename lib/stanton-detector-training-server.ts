@@ -10,12 +10,40 @@ import { lookupMember, type MemberLookupResult } from "@/lib/salesforce";
 import { verifySessionToken } from "@/lib/session";
 import {
   STANTON_DETECTOR_TRAINING_CAMP_SLUG,
+  STANTON_DETECTOR_TRAINING_PATH,
   getStantonDetectorTrainingSession,
   reservationCoversTrainingSession,
   staysCoverTrainingSession,
   type StantonDetectorTrainingRegistrationStatus,
   type StantonDetectorTrainingSession,
 } from "@/lib/stanton-detector-training";
+import { sendStantonDetectorTrainingStatusEmail } from "@/lib/sendgrid";
+
+function detectorTrainingManageUrl(): string {
+  const base = (process.env.NEXT_PUBLIC_SITE_URL || "https://myldma.com").replace(/\/$/, "");
+  return `${base}${STANTON_DETECTOR_TRAINING_PATH}`;
+}
+
+function notifyDetectorTrainingStatus(input: {
+  email: string | null | undefined;
+  memberName: string;
+  kind: "confirmed" | "waitlist" | "promoted";
+  session: StantonDetectorTrainingSession;
+  waitlistPosition?: number | null;
+}): void {
+  const to = input.email?.trim();
+  if (!to) return;
+  void sendStantonDetectorTrainingStatusEmail({
+    to,
+    memberName: input.memberName,
+    kind: input.kind,
+    sessionLabel: input.session.label,
+    trainerName: input.session.trainerName,
+    locationLabel: input.session.locationLabel,
+    manageUrl: detectorTrainingManageUrl(),
+    waitlistPosition: input.waitlistPosition,
+  }).catch((e) => console.error("[stanton-detector-training] status email failed:", e));
+}
 
 export type CoveringStantonReservation = {
   id: string;
@@ -331,6 +359,13 @@ export async function registerForStantonDetectorTraining(
 
     const row = rows[0];
     if (!row) return { ok: false, error: "Could not save your registration. Please try again.", code: "unavailable" };
+    notifyDetectorTrainingStatus({
+      email: ctx.member.email,
+      memberName: ctx.memberName,
+      kind: row.status === "waitlist" ? "waitlist" : "confirmed",
+      session,
+      waitlistPosition: row.waitlist_position,
+    });
     return {
       ok: true,
       status: row.status,
@@ -773,6 +808,13 @@ async function insertStaffTrainingRegistration(input: {
 
     const row = rows[0];
     if (!row) return { ok: false, error: "Could not save registration.", code: "unavailable" };
+    notifyDetectorTrainingStatus({
+      email: input.memberEmail,
+      memberName: input.memberName,
+      kind: row.status === "waitlist" ? "waitlist" : "confirmed",
+      session: input.session,
+      waitlistPosition: row.waitlist_position,
+    });
     return {
       ok: true,
       status: row.status,
@@ -1020,7 +1062,7 @@ export async function cancelStantonDetectorTrainingRegistration(
   const { registered } = await countSessionRegistrations(sessionId);
   const session = getStantonDetectorTrainingSession(sessionId);
   if (session && registered < session.capacity) {
-    await sql`
+    const promoted = (await sql`
       UPDATE stanton_detector_training_registrations
       SET status = 'registered', waitlist_position = NULL, updated_at = NOW()
       WHERE id = (
@@ -1029,7 +1071,17 @@ export async function cancelStantonDetectorTrainingRegistration(
         ORDER BY created_at ASC
         LIMIT 1
       )
-    `;
+      RETURNING member_email, member_name
+    `) as { member_email: string | null; member_name: string | null }[];
+    const row = promoted[0];
+    if (row) {
+      notifyDetectorTrainingStatus({
+        email: row.member_email,
+        memberName: row.member_name?.trim() || "Member",
+        kind: "promoted",
+        session,
+      });
+    }
   }
   return { ok: true };
 }
