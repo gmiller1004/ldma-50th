@@ -15,6 +15,7 @@ import {
   STANTON_DETECTOR_TRAINING_SCHEDULE,
   STANTON_SXS_RENTAL,
   formatStantonTrainingDate,
+  type StantonDetectorTrainingAvailability,
   type StantonDetectorTrainingSession,
 } from "@/lib/stanton-detector-training";
 import { TrainingSignupCard } from "./TrainingSignupCard";
@@ -74,9 +75,11 @@ function NoOpenSessionsCard() {
 
 export function StantonDetectorTrainingContent({
   openSessions,
+  availability,
   comingSoonSessions,
 }: {
   openSessions: StantonDetectorTrainingSession[];
+  availability: Record<string, StantonDetectorTrainingAvailability>;
   comingSoonSessions: StantonDetectorTrainingSession[];
 }) {
   const onlySession = openSessions.length === 1 ? openSessions[0] : null;
@@ -134,7 +137,7 @@ export function StantonDetectorTrainingContent({
       <aside aria-label="Sign up" className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
         <div className="space-y-4 lg:sticky lg:top-28">
           {openSessions.length > 0 ? (
-            openSessions.map((session) => <TrainingSignupCard key={session.id} session={session} />)
+            <TrainingSignupCard sessions={openSessions} initialAvailability={availability} />
           ) : (
             <NoOpenSessionsCard />
           )}

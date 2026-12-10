@@ -14,6 +14,7 @@ import {
   getStantonDetectorTrainingSession,
   reservationCoversTrainingSession,
   staysCoverTrainingSession,
+  type StantonDetectorTrainingAvailability,
   type StantonDetectorTrainingRegistrationStatus,
   type StantonDetectorTrainingSession,
 } from "@/lib/stanton-detector-training";
@@ -227,6 +228,26 @@ export async function countSessionRegistrations(
     plusOneCount,
     waitlist: row?.waitlist ?? 0,
   };
+}
+
+/** Seat counts for each session, keyed by id (for the signup date picker). */
+export async function getStantonDetectorTrainingAvailability(
+  sessions: StantonDetectorTrainingSession[]
+): Promise<Record<string, StantonDetectorTrainingAvailability>> {
+  const entries = await Promise.all(
+    sessions.map(async (session) => {
+      const counts = await countSessionRegistrations(session.id);
+      return [
+        session.id,
+        {
+          registeredCount: counts.registered,
+          waitlistCount: counts.waitlist,
+          spotsRemaining: Math.max(0, session.capacity - counts.registered),
+        },
+      ] as const;
+    })
+  );
+  return Object.fromEntries(entries);
 }
 
 export async function getMySessionRegistration(

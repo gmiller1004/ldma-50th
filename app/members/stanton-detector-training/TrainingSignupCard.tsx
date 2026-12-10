@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { Check, Loader2, Lock, Phone, RefreshCw, TriangleAlert } from "lucide-react";
@@ -11,8 +11,10 @@ import {
   STANTON_DETECTOR_TRAINING_IMAGES,
   STANTON_DETECTOR_TRAINING_PHONE,
   STANTON_DETECTOR_TRAINING_PHONE_TEL,
+  defaultStantonDetectorTrainingSessionId,
   formatStantonTrainingDate,
   shiftStantonTrainingDate,
+  type StantonDetectorTrainingAvailability,
   type StantonDetectorTrainingSession,
 } from "@/lib/stanton-detector-training";
 import type { SessionSignupSnapshot } from "@/lib/stanton-detector-training-server";
@@ -93,14 +95,45 @@ const shortDate = (iso: string) => formatStantonTrainingDate(iso);
 const longDate = (iso: string) =>
   formatStantonTrainingDate(iso, { weekday: "long", month: "short", day: "numeric" });
 
+/** Compact range for the date picker, e.g. "Jan 11–12" or "Dec 31–Jan 1". */
+function shortRange(session: StantonDetectorTrainingSession): string {
+  const [first, last] = session.nights;
+  const sameMonth = first.slice(0, 7) === last.slice(0, 7);
+  const start = formatStantonTrainingDate(first, { month: "short", day: "numeric" });
+  const end = formatStantonTrainingDate(last, sameMonth ? { day: "numeric" } : { month: "short", day: "numeric" });
+  return `${start}–${end}`;
+}
+
+function seatStatus(counts: StantonDetectorTrainingAvailability | undefined): { text: string; full: boolean } | null {
+  if (!counts) return null;
+  if (counts.spotsRemaining > 0) {
+    return { text: `${counts.spotsRemaining} ${counts.spotsRemaining === 1 ? "seat" : "seats"} left`, full: false };
+  }
+  return { text: "Full · waitlist", full: true };
+}
+
+function countsFrom(snapshot: SessionSignupSnapshot): StantonDetectorTrainingAvailability {
+  return {
+    registeredCount: snapshot.registeredCount,
+    waitlistCount: snapshot.waitlistCount,
+    spotsRemaining: snapshot.spotsRemaining,
+  };
+}
+
 const NOTICE_STYLES: Record<Notice["tone"], string> = {
   success: "border-[#d4af37]/40 bg-[#d4af37]/10 text-[#f0d48f]",
   info: "border-[#e8e0d5]/15 bg-[#e8e0d5]/5 text-[#e8e0d5]/85",
   error: "border-red-500/30 bg-red-950/30 text-red-200",
 };
 
-function SeatsMeter({ capacity, snapshot }: { capacity: number; snapshot: SessionSignupSnapshot | null }) {
-  if (!snapshot) {
+function SeatsMeter({
+  capacity,
+  counts,
+}: {
+  capacity: number;
+  counts: StantonDetectorTrainingAvailability | null;
+}) {
+  if (!counts) {
     return (
       <div className="mt-5">
         <p className="text-sm text-[#e8e0d5]/70">Limited to {capacity} seats</p>
@@ -108,8 +141,8 @@ function SeatsMeter({ capacity, snapshot }: { capacity: number; snapshot: Sessio
       </div>
     );
   }
-  const claimed = Math.min(capacity, snapshot.registeredCount);
-  const left = snapshot.spotsRemaining;
+  const claimed = Math.min(capacity, counts.registeredCount);
+  const left = counts.spotsRemaining;
   return (
     <div className="mt-5">
       <div className="flex items-end justify-between gap-3">
@@ -121,8 +154,8 @@ function SeatsMeter({ capacity, snapshot }: { capacity: number; snapshot: Sessio
         ) : (
           <p className="font-serif text-xl font-semibold text-[#f0d48f]">All {capacity} seats claimed</p>
         )}
-        {snapshot.waitlistCount > 0 ? (
-          <p className="shrink-0 text-xs text-[#e8e0d5]/60">{snapshot.waitlistCount} on the waitlist</p>
+        {counts.waitlistCount > 0 ? (
+          <p className="shrink-0 text-xs text-[#e8e0d5]/60">{counts.waitlistCount} on the waitlist</p>
         ) : null}
       </div>
       <div
@@ -236,29 +269,63 @@ function CancelControls({
   );
 }
 
-export function TrainingSignupCard({ session }: { session: StantonDetectorTrainingSession }) {
+/** Signup for the open sessions; members pick a date, then book a covering stay and claim a seat. */
+export function TrainingSignupCard({
+  sessions,
+  initialAvailability,
+}: {
+  sessions: StantonDetectorTrainingSession[];
+  initialAvailability: Record<string, StantonDetectorTrainingAvailability>;
+}) {
+  const [sessionId, setSessionId] = useState(
+    () => defaultStantonDetectorTrainingSessionId(sessions, initialAvailability) ?? sessions[0].id
+  );
+  const [availability, setAvailability] = useState(initialAvailability);
   const [state, setState] = useState<CardState>({ kind: "loading" });
   const [memberName, setMemberName] = useState("");
   const [busy, setBusy] = useState<"register" | "cancel" | "refresh" | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const pickerName = useId();
+
+  const session = sessions.find((s) => s.id === sessionId) ?? sessions[0];
 
   useEffect(() => {
     let active = true;
     loadSnapshot(session.id).then((result) => {
       if (!active) return;
       setState(toCardState(result));
-      if (result.ok) setMemberName(result.memberName);
+      if (result.ok) {
+        setMemberName(result.memberName);
+        setAvailability((prev) => ({ ...prev, [session.id]: countsFrom(result.snapshot) }));
+      }
     });
     return () => {
       active = false;
     };
   }, [session.id]);
 
+  function selectSession(id: string) {
+    if (id === session.id) return;
+    setSessionId(id);
+    setState({ kind: "loading" });
+    setNotice(null);
+    setConfirmingCancel(false);
+  }
+
+  function showSnapshot(snap: SessionSignupSnapshot) {
+    setState({ kind: "ready", snapshot: snap });
+    setAvailability((prev) => ({ ...prev, [snap.session.id]: countsFrom(snap) }));
+  }
+
   async function reload(): Promise<LoadResult> {
     const result = await loadSnapshot(session.id);
-    setState(toCardState(result));
-    if (result.ok) setMemberName(result.memberName);
+    if (result.ok) {
+      showSnapshot(result.snapshot);
+      setMemberName(result.memberName);
+    } else {
+      setState(toCardState(result));
+    }
     return result;
   }
 
@@ -295,11 +362,14 @@ export function TrainingSignupCard({ session }: { session: StantonDetectorTraini
     } else if (result.status === 401) {
       setState({ kind: "error", message: result.data?.error ?? "", noAccess: true });
     } else if (result.data?.ok) {
-      if (result.data.snapshot) setState({ kind: "ready", snapshot: result.data.snapshot });
+      if (result.data.snapshot) showSnapshot(result.data.snapshot);
       else await reload();
       setNotice({
         tone: "success",
-        text: result.data.status === "waitlist" ? "Done. You're on the waitlist." : "Done. Your seat is saved.",
+        text:
+          result.data.status === "waitlist"
+            ? `Done. You're on the waitlist for ${session.label}.`
+            : `Done. Your seat for ${session.label} is saved.`,
       });
     } else {
       setNotice({ tone: "error", text: result.data?.error || "We couldn't save your seat. Please try again." });
@@ -317,7 +387,7 @@ export function TrainingSignupCard({ session }: { session: StantonDetectorTraini
     } else if (result.status === 401) {
       setState({ kind: "error", message: result.data?.error ?? "", noAccess: true });
     } else if (result.data?.ok) {
-      if (result.data.snapshot) setState({ kind: "ready", snapshot: result.data.snapshot });
+      if (result.data.snapshot) showSnapshot(result.data.snapshot);
       else await reload();
       setConfirmingCancel(false);
       setNotice({
@@ -333,7 +403,7 @@ export function TrainingSignupCard({ session }: { session: StantonDetectorTraini
   }
 
   const snapshot = state.kind === "ready" ? state.snapshot : null;
-  const titleId = `stanton-training-${session.id}-title`;
+  const titleId = `${pickerName}-title`;
   const weekdays = session.nights.map((night) => formatStantonTrainingDate(night, { weekday: "long" })).join(" and ");
 
   function renderSteps(snap: SessionSignupSnapshot) {
@@ -503,13 +573,58 @@ export function TrainingSignupCard({ session }: { session: StantonDetectorTraini
     >
       <header className="border-b border-[#d4af37]/15 bg-gradient-to-br from-[#0f3d1e]/60 via-[#0f0a06] to-[#0f0a06] px-5 pb-5 pt-5 sm:px-6 sm:pt-6">
         <p className="text-xs uppercase tracking-[0.18em] text-[#d4af37]">Free for LDMA members</p>
-        <h2 id={titleId} className="mt-1.5 font-serif text-2xl font-semibold text-[#f0d48f]">
+        {sessions.length > 1 ? (
+          <fieldset className="mt-3">
+            <legend className="text-sm font-semibold text-[#e8e0d5]">Training dates</legend>
+            <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))] gap-2">
+              {sessions.map((s) => {
+                const selected = s.id === session.id;
+                const status = seatStatus(availability[s.id]);
+                return (
+                  <label
+                    key={s.id}
+                    className={`flex cursor-pointer flex-col items-center rounded-lg border px-2 py-2 text-center transition-colors has-[:disabled]:cursor-not-allowed has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[#f0d48f]/70 ${
+                      selected
+                        ? "border-[#d4af37] bg-[#d4af37]/15"
+                        : "border-[#e8e0d5]/15 bg-[#0f0a06]/60 hover:border-[#d4af37]/50"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name={pickerName}
+                      value={s.id}
+                      checked={selected}
+                      onChange={() => selectSession(s.id)}
+                      disabled={busy !== null}
+                      className="sr-only"
+                    />
+                    <span className={`text-sm font-semibold ${selected ? "text-[#f0d48f]" : "text-[#e8e0d5]/90"}`}>
+                      {shortRange(s)}
+                    </span>
+                    {status ? (
+                      <span className={`mt-0.5 text-[11px] ${status.full ? "text-amber-200/80" : "text-[#e8e0d5]/60"}`}>
+                        {status.text}
+                      </span>
+                    ) : null}
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        ) : null}
+        <h2
+          id={titleId}
+          className={`font-serif text-2xl font-semibold text-[#f0d48f] ${sessions.length > 1 ? "mt-4" : "mt-1.5"}`}
+        >
           {session.label}
         </h2>
         <p className="mt-1 text-sm text-[#e8e0d5]/70">
           {weekdays} at Stanton with {session.trainerName}
         </p>
-        <SeatsMeter capacity={session.capacity} snapshot={snapshot} />
+        <SeatsMeter
+          capacity={session.capacity}
+          counts={snapshot ? countsFrom(snapshot) : (availability[session.id] ?? null)}
+        />
       </header>
 
       <div className="space-y-5 px-5 py-5 sm:px-6">

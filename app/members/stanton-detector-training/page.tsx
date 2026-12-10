@@ -9,6 +9,7 @@ import {
   comingSoonStantonDetectorTrainingSessions,
   upcomingStantonDetectorTrainingSessions,
 } from "@/lib/stanton-detector-training";
+import { getStantonDetectorTrainingAvailability } from "@/lib/stanton-detector-training-server";
 import { StantonDetectorTrainingContent } from "./StantonDetectorTrainingContent";
 
 export const metadata: Metadata = {
@@ -23,6 +24,12 @@ export default async function StantonDetectorTrainingPage() {
   const session = token ? await verifySessionToken(token) : null;
   if (!session) redirect(`/members/login?redirect=${encodeURIComponent(STANTON_DETECTOR_TRAINING_PATH)}`);
 
+  const openSessions = upcomingStantonDetectorTrainingSessions();
+  const availability = await getStantonDetectorTrainingAvailability(openSessions).catch((e) => {
+    console.error("[stanton-detector-training] availability failed:", e);
+    return {};
+  });
+
   return (
     <>
       <Breadcrumbs
@@ -34,7 +41,8 @@ export default async function StantonDetectorTrainingPage() {
       />
       <MembersNav />
       <StantonDetectorTrainingContent
-        openSessions={upcomingStantonDetectorTrainingSessions()}
+        openSessions={openSessions}
+        availability={availability}
         comingSoonSessions={comingSoonStantonDetectorTrainingSessions()}
       />
     </>

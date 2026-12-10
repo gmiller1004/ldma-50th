@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Download, Loader2, Users } from "lucide-react";
 import type { StantonDetectorTrainingSession } from "@/lib/stanton-detector-training";
 
@@ -87,6 +87,7 @@ export function StantonDetectorTrainingRosterPanel() {
   const [plusOneBusyId, setPlusOneBusyId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const latestLoad = useRef(0);
 
   const applyPayload = useCallback((data: RosterPayload) => {
     setSession(data.session);
@@ -109,6 +110,7 @@ export function StantonDetectorTrainingRosterPanel() {
 
   const loadRoster = useCallback(
     async (id?: string) => {
+      const loadId = ++latestLoad.current;
       setLoading(true);
       setError(null);
       try {
@@ -117,15 +119,16 @@ export function StantonDetectorTrainingRosterPanel() {
           cache: "no-store",
         });
         const data = await res.json();
+        if (loadId !== latestLoad.current) return;
         if (!res.ok) {
           setError(data.error ?? "Could not load training roster");
           return;
         }
         applyPayload(data as RosterPayload);
       } catch {
-        setError("Could not load training roster");
+        if (loadId === latestLoad.current) setError("Could not load training roster");
       } finally {
-        setLoading(false);
+        if (loadId === latestLoad.current) setLoading(false);
       }
     },
     [applyPayload]
@@ -337,8 +340,13 @@ export function StantonDetectorTrainingRosterPanel() {
                 onChange={(e) => {
                   const id = e.target.value;
                   setSessionId(id);
+                  setSession(sessions.find((s) => s.id === id) ?? null);
+                  setSuccess(null);
+                  setExportError(null);
+                  clearMatchHelpers();
                   void loadRoster(id);
                 }}
+                disabled={adding || linkingId !== null || plusOneBusyId !== null}
                 className="w-full px-3 py-2 bg-[#0f0a06] border border-[#d4af37]/30 rounded text-[#e8e0d5] text-sm"
               >
                 {sessions.map((s) => (

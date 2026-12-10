@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  announcedStantonDetectorTrainingSessions,
   getStantonDetectorTrainingSession,
+  upcomingStantonDetectorTrainingSessions,
 } from "@/lib/stanton-detector-training";
 import {
   cancelStantonDetectorTrainingRegistration,
   getSessionSignupSnapshot,
+  getStantonDetectorTrainingAvailability,
   getStantonDetectorTrainingMemberContext,
   registerForStantonDetectorTraining,
 } from "@/lib/stanton-detector-training-server";
@@ -13,7 +14,7 @@ import {
 /**
  * GET /api/members/stanton-detector-training?sessionId=2026-12-28
  * Snapshot for the logged-in member (counts, covering reservation, own registration).
- * Without sessionId, returns announced sessions + auth only.
+ * Without sessionId, returns upcoming announced sessions + seat counts per session.
  */
 export async function GET(request: NextRequest) {
   const ctx = await getStantonDetectorTrainingMemberContext();
@@ -21,9 +22,11 @@ export async function GET(request: NextRequest) {
 
   const sessionId = request.nextUrl.searchParams.get("sessionId")?.trim();
   if (!sessionId) {
+    const sessions = upcomingStantonDetectorTrainingSessions();
     return NextResponse.json({
       memberName: ctx.memberName,
-      sessions: announcedStantonDetectorTrainingSessions(),
+      sessions,
+      availability: await getStantonDetectorTrainingAvailability(sessions),
     });
   }
 

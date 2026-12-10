@@ -49,8 +49,8 @@ export type StantonDetectorTrainingSession = {
 };
 
 /**
- * Evergreen catalog. Only `announced` sessions are open for signup.
- * Jan sessions stay `coming_soon` until Greg is ready to announce.
+ * Evergreen catalog. Only `announced` sessions are open for signup;
+ * add future dates as `coming_soon` until they're ready to announce.
  */
 export const STANTON_DETECTOR_TRAINING_SESSIONS: StantonDetectorTrainingSession[] = [
   {
@@ -71,7 +71,7 @@ export const STANTON_DETECTOR_TRAINING_SESSIONS: StantonDetectorTrainingSession[
     checkInOnOrBefore: "2027-01-11",
     checkOutOnOrAfter: "2027-01-13",
     capacity: STANTON_DETECTOR_TRAINING_CAPACITY,
-    status: "coming_soon",
+    status: "announced",
     trainerName: "Kevin Hoagland",
     locationLabel: "LDMA Stanton camp · Congress, Arizona",
   },
@@ -82,7 +82,7 @@ export const STANTON_DETECTOR_TRAINING_SESSIONS: StantonDetectorTrainingSession[
     checkInOnOrBefore: "2027-01-16",
     checkOutOnOrAfter: "2027-01-18",
     capacity: STANTON_DETECTOR_TRAINING_CAPACITY,
-    status: "coming_soon",
+    status: "announced",
     trainerName: "Kevin Hoagland",
     locationLabel: "LDMA Stanton camp · Congress, Arizona",
   },
@@ -113,6 +113,26 @@ export function upcomingStantonDetectorTrainingSessions(
 ): StantonDetectorTrainingSession[] {
   const today = stantonTodayIso(now);
   return announcedStantonDetectorTrainingSessions().filter((s) => s.nights[1] >= today);
+}
+
+/** Seat counts for one session, keyed by session id in signup UIs. */
+export type StantonDetectorTrainingAvailability = {
+  registeredCount: number;
+  waitlistCount: number;
+  spotsRemaining: number;
+};
+
+/**
+ * Signup picker default: first session (in catalog order) with an open seat,
+ * else the first session so members can still join a waitlist.
+ * Sessions with unknown availability are treated as open.
+ */
+export function defaultStantonDetectorTrainingSessionId(
+  sessions: Pick<StantonDetectorTrainingSession, "id">[],
+  availability: Record<string, Pick<StantonDetectorTrainingAvailability, "spotsRemaining"> | undefined>
+): string | undefined {
+  const open = sessions.find((s) => (availability[s.id]?.spotsRemaining ?? 1) > 0);
+  return (open ?? sessions[0])?.id;
 }
 
 /** Formats a YYYY-MM-DD date for display without time zone drift, e.g. "Mon, Dec 28". */
