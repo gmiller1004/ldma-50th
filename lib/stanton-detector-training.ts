@@ -35,9 +35,10 @@ export type StantonDetectorTrainingSession = {
   /** Inclusive nights the member must be reserved for (YYYY-MM-DD). */
   nights: [string, string];
   /**
-   * Reservation must satisfy:
+   * Single-stay shorthand for covering all nights:
    * check_in_date <= checkInOnOrBefore AND check_out_date >= checkOutOnOrAfter
-   * (checkout morning after the last night).
+   * (checkout morning after the last night). Multiple contiguous stays that
+   * together cover every night in `nights` also qualify.
    */
   checkInOnOrBefore: string;
   checkOutOnOrAfter: string;
@@ -206,9 +207,38 @@ export const STANTON_DETECTOR_TRAINING_BRING = [
 
 export const STANTON_DETECTOR_TRAINING_REQUIREMENTS = [
   "Active LDMA membership (login required)",
-  "Stanton camp reservation covering both nights of the session",
+  "Stanton camp reservation covering both nights of the session (one stay or back-to-back stays)",
   "Checked in at Stanton both nights to participate",
   "4×4, ATV, or side-by-side required for the private claim (about a 20-minute drive)",
 ] as const;
 
 export type StantonDetectorTrainingRegistrationStatus = "registered" | "waitlist" | "cancelled";
+
+/** Present for the night of `night` (YYYY-MM-DD): check-in on/before, checkout after that morning. */
+export function stayCoversTrainingNight(
+  checkInDate: string,
+  checkOutDate: string,
+  night: string
+): boolean {
+  return checkInDate <= night && checkOutDate > night;
+}
+
+/** True when one stay (or several combined) covers every session night. */
+export function staysCoverTrainingSession(
+  stays: Array<{ checkInDate: string; checkOutDate: string }>,
+  session: Pick<StantonDetectorTrainingSession, "nights">
+): boolean {
+  if (stays.length === 0 || session.nights.length === 0) return false;
+  return session.nights.every((night) =>
+    stays.some((s) => stayCoversTrainingNight(s.checkInDate, s.checkOutDate, night))
+  );
+}
+
+/** Single reservation covers the whole session (same rule as multi-stay with one row). */
+export function reservationCoversTrainingSession(
+  checkInDate: string,
+  checkOutDate: string,
+  session: Pick<StantonDetectorTrainingSession, "nights">
+): boolean {
+  return staysCoverTrainingSession([{ checkInDate, checkOutDate }], session);
+}

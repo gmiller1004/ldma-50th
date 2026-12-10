@@ -11,6 +11,8 @@ import { verifySessionToken } from "@/lib/session";
 import {
   STANTON_DETECTOR_TRAINING_CAMP_SLUG,
   getStantonDetectorTrainingSession,
+  reservationCoversTrainingSession,
+  staysCoverTrainingSession,
   type StantonDetectorTrainingRegistrationStatus,
   type StantonDetectorTrainingSession,
 } from "@/lib/stanton-detector-training";
@@ -93,10 +95,10 @@ function reservationCoversSession(
   checkOut: string,
   session: StantonDetectorTrainingSession
 ): boolean {
-  return checkIn <= session.checkInOnOrBefore && checkOut >= session.checkOutOnOrAfter;
+  return reservationCoversTrainingSession(checkIn, checkOut, session);
 }
 
-/** Find a non-cancelled Stanton reservation for this member that covers both session nights. */
+/** Find Stanton stay(s) for this member that cover every session night (one stay or back-to-back). */
 export async function findCoveringStantonReservation(input: {
   contactId: string;
   memberNumber: string | null;
@@ -122,20 +124,43 @@ export async function findCoveringStantonReservation(input: {
     invoice_number: string | null;
   }[];
 
-  for (const row of rows) {
-    const checkIn = toDateOnlyStr(row.check_in_date);
-    const checkOut = toDateOnlyStr(row.check_out_date);
-    if (reservationCoversSession(checkIn, checkOut, input.session)) {
+  const stays = rows.map((row) => ({
+    id: row.id,
+    checkInDate: toDateOnlyStr(row.check_in_date),
+    checkOutDate: toDateOnlyStr(row.check_out_date),
+    status: row.status,
+    invoiceNumber: row.invoice_number,
+  }));
+
+  // Prefer a single stay that covers the whole session.
+  for (const stay of stays) {
+    if (reservationCoversSession(stay.checkInDate, stay.checkOutDate, input.session)) {
       return {
-        id: row.id,
-        checkInDate: checkIn,
-        checkOutDate: checkOut,
-        status: row.status,
-        invoiceNumber: row.invoice_number,
+        id: stay.id,
+        checkInDate: stay.checkInDate,
+        checkOutDate: stay.checkOutDate,
+        status: stay.status,
+        invoiceNumber: stay.invoiceNumber,
       };
     }
   }
-  return null;
+
+  // Otherwise allow multiple stays that together cover every training night
+  // (e.g. Dec 27–29 + Dec 29–30 for a Dec 28–29 session).
+  if (!staysCoverTrainingSession(stays, input.session)) return null;
+
+  const primary = stays[0]!;
+  const last = stays[stays.length - 1]!;
+  const invoices = stays
+    .map((s) => s.invoiceNumber)
+    .filter((v): v is string => Boolean(v?.trim()));
+  return {
+    id: primary.id,
+    checkInDate: primary.checkInDate,
+    checkOutDate: last.checkOutDate,
+    status: primary.status,
+    invoiceNumber: invoices.length > 0 ? invoices.join(" + ") : null,
+  };
 }
 
 export async function countSessionRegistrations(
