@@ -228,7 +228,7 @@ export function staysCoverTrainingSession(
   stays: Array<{ checkInDate: string; checkOutDate: string }>,
   session: Pick<StantonDetectorTrainingSession, "nights">
 ): boolean {
-  if (stays.length === 0 || session.nights.length === 0) return false;
+  if (stays.length === 0) return false;
   return session.nights.every((night) =>
     stays.some((s) => stayCoversTrainingNight(s.checkInDate, s.checkOutDate, night))
   );
