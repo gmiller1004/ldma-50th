@@ -7,6 +7,7 @@ import {
   getStantonDetectorTrainingSession,
   upcomingStantonDetectorTrainingSessions,
 } from "@/lib/stanton-detector-training";
+import { buildStantonDetectorTrainingRosterCsv } from "@/lib/stanton-detector-training-roster-export";
 import {
   countSessionRegistrations,
   listSessionRegistrationsForStaff,
@@ -52,6 +53,7 @@ async function requireStantonStaffAccess() {
 /**
  * GET /api/members/caretaker/stanton-detector-training?sessionId=2026-12-28
  * Roster + counts for a session (defaults to next announced session).
+ * Add format=csv for a downloadable participant export.
  */
 export async function GET(request: NextRequest) {
   const gated = await requireStantonStaffAccess();
@@ -67,7 +69,30 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "No training sessions configured" }, { status: 404 });
   }
 
-  return NextResponse.json(await rosterPayload(session.id));
+  const payload = await rosterPayload(session.id);
+  const format = request.nextUrl.searchParams.get("format")?.trim().toLowerCase();
+  if (format === "csv") {
+    const csv = buildStantonDetectorTrainingRosterCsv({
+      session: payload.session!,
+      registrations: payload.registrations,
+      registeredCount: payload.registeredCount,
+      registeredPeople: payload.registeredPeople ?? payload.registeredCount,
+      plusOneCount: payload.plusOneCount ?? 0,
+      waitlistCount: payload.waitlistCount,
+      spotsRemaining: payload.spotsRemaining,
+    });
+    const filename = `stanton-detector-training-${session.id}.csv`;
+    return new NextResponse(csv, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${filename}"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
+  return NextResponse.json(payload);
 }
 
 /**

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, ChevronUp, Loader2, Users } from "lucide-react";
+import { ChevronDown, ChevronUp, Download, Loader2, Users } from "lucide-react";
 import type { StantonDetectorTrainingSession } from "@/lib/stanton-detector-training";
 
 type StaffRegistration = {
@@ -17,6 +17,8 @@ type StaffRegistration = {
   coveringCheckIn: string | null;
   coveringCheckOut: string | null;
   coveringSiteName: string | null;
+  coveringInvoiceNumber?: string | null;
+  coveringGuestPhone?: string | null;
   createdAt: string;
 };
 
@@ -83,6 +85,8 @@ export function StantonDetectorTrainingRosterPanel() {
   const [pendingMemberName, setPendingMemberName] = useState<string | null>(null);
   const [linkingId, setLinkingId] = useState<string | null>(null);
   const [plusOneBusyId, setPlusOneBusyId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const applyPayload = useCallback((data: RosterPayload) => {
     setSession(data.session);
@@ -130,6 +134,41 @@ export function StantonDetectorTrainingRosterPanel() {
   useEffect(() => {
     void loadRoster();
   }, [loadRoster]);
+
+  async function exportCsv() {
+    if (!sessionId) {
+      setExportError("Pick a session first");
+      return;
+    }
+    setExporting(true);
+    setExportError(null);
+    try {
+      const params = new URLSearchParams({ sessionId, format: "csv" });
+      const res = await fetch(`/api/members/caretaker/stanton-detector-training?${params}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        throw new Error(typeof j.error === "string" ? j.error : "Download failed");
+      }
+      const blob = await res.blob();
+      const cd = res.headers.get("Content-Disposition");
+      const match = cd?.match(/filename="([^"]+)"/);
+      const filename = match?.[1] ?? `stanton-detector-training-${sessionId}.csv`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : "Download failed");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   function clearMatchHelpers() {
     setUnsyncedCandidates([]);
@@ -318,7 +357,21 @@ export function StantonDetectorTrainingRosterPanel() {
             >
               Refresh
             </button>
+            <button
+              type="button"
+              onClick={() => void exportCsv()}
+              disabled={exporting || loading || !sessionId}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded border border-[#d4af37]/35 text-[#f0d48f] hover:bg-[#d4af37]/10 disabled:opacity-50"
+            >
+              {exporting ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden />
+              ) : (
+                <Download className="w-3.5 h-3.5" aria-hidden />
+              )}
+              Export CSV
+            </button>
           </div>
+          {exportError ? <p className="text-sm text-red-300">{exportError}</p> : null}
 
           <div className="flex flex-wrap gap-2 items-end">
             <div className="min-w-[160px] flex-1">

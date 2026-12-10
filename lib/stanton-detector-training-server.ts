@@ -405,6 +405,8 @@ export type StaffRegistrationRow = {
   coveringCheckIn: string | null;
   coveringCheckOut: string | null;
   coveringSiteName: string | null;
+  coveringInvoiceNumber: string | null;
+  coveringGuestPhone: string | null;
   createdAt: string;
 };
 
@@ -435,6 +437,8 @@ export async function listSessionRegistrationsForStaff(
       cr.status AS covering_stay_status,
       cr.check_in_date AS covering_check_in,
       cr.check_out_date AS covering_check_out,
+      cr.invoice_number AS covering_invoice_number,
+      cr.guest_phone AS covering_guest_phone,
       cs.name AS covering_site_name
     FROM stanton_detector_training_registrations r
     LEFT JOIN camp_reservations cr ON cr.id = r.camp_reservation_id
@@ -459,6 +463,8 @@ export async function listSessionRegistrationsForStaff(
     covering_stay_status: string | null;
     covering_check_in: string | Date | null;
     covering_check_out: string | Date | null;
+    covering_invoice_number: string | null;
+    covering_guest_phone: string | null;
     covering_site_name: string | null;
   }[];
 
@@ -477,6 +483,8 @@ export async function listSessionRegistrationsForStaff(
     coveringCheckIn: row.covering_check_in ? toDateOnlyStr(row.covering_check_in) : null,
     coveringCheckOut: row.covering_check_out ? toDateOnlyStr(row.covering_check_out) : null,
     coveringSiteName: row.covering_site_name,
+    coveringInvoiceNumber: row.covering_invoice_number,
+    coveringGuestPhone: row.covering_guest_phone,
     createdAt: typeof row.created_at === "string" ? row.created_at : row.created_at.toISOString(),
   }));
 }
