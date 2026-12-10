@@ -9,7 +9,7 @@ The **$2,899 LDMA Lifetime Bundle (Garrett Axiom Lite)** is charged through **St
 3. Stripe webhook (`POST /api/webhooks/stripe`) sees `metadata.payment_type = membership_axiom_bundle`.
 4. `fulfillMembershipStripeCheckout` marks the row paid and:
    - Creates Admin REST draft with variant `43112492957767`, **100% line discount** ($0), note with Stripe PaymentIntent + session ids
-   - Sets **email**, **billing_address** (name, phone, street/city/state/zip/country from Stripe `customer_details`)
+   - Sets **email**, **billing_address**, and **shipping_address** (name, phone, street/city/state/zip/country from Stripe `customer_details` — Checkout only collects billing, so the same address is used for shipping)
    - Completes the draft (`payment_pending=false`) → real Shopify order, still **unfulfilled**
 
 ## Ops setup

@@ -167,10 +167,22 @@ export async function PATCH(
       return NextResponse.json({ error: result.error ?? "Salesforce update failed" }, { status: 500 });
     }
 
+    // Keep the reservation's stored contact in sync — confirmation / balance emails
+    // use guest_email on the row, not a live Salesforce lookup.
+    const nextEmail = email !== undefined ? email || null : row.guest_email;
+    const nextPhone = phone !== undefined ? phone || null : row.guest_phone;
+    await sql`
+      UPDATE camp_reservations
+      SET guest_email = ${nextEmail}, guest_phone = ${nextPhone}, updated_at = NOW()
+      WHERE id = ${id}
+    `;
+
     return NextResponse.json({
       ok: true,
       email: email ?? null,
       phone: phone ?? null,
+      guestEmail: nextEmail,
+      guestPhone: nextPhone,
     });
   }
 

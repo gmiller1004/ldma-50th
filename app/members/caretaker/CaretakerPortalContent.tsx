@@ -1497,6 +1497,29 @@ export function CaretakerPortalContent({
             }
           : prev
       );
+      setDetailsReservation((prev) =>
+        prev
+          ? {
+              ...prev,
+              guestEmail:
+                (typeof data.guestEmail === "string" ? data.guestEmail : null) ??
+                (detailsContactEmail.trim() || prev.guestEmail),
+              guestPhone:
+                (typeof data.guestPhone === "string" ? data.guestPhone : null) ??
+                (detailsContactPhone.trim() || prev.guestPhone),
+            }
+          : prev
+      );
+      setDetailsGuestEmail(
+        typeof data.guestEmail === "string"
+          ? data.guestEmail
+          : detailsContactEmail.trim()
+      );
+      setDetailsGuestPhone(
+        typeof data.guestPhone === "string"
+          ? data.guestPhone
+          : detailsContactPhone.trim()
+      );
     } catch {
       setDetailsContactError("Save failed");
     } finally {
@@ -3546,6 +3569,10 @@ export function CaretakerPortalContent({
                             {detailsContactSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
                             Save to Salesforce
                           </button>
+                          <p className="text-[#e8e0d5]/45 text-xs">
+                            Updates Salesforce and the email/phone stored on this reservation (used for
+                            confirmation and balance emails).
+                          </p>
                         </div>
                       )}
                     </div>

@@ -67,7 +67,8 @@ function splitName(full: string | null | undefined): {
   return { first: parts[0], last: parts.slice(1).join(" "), name };
 }
 
-function shopifyBillingAddress(
+/** Map Stripe customer details → Shopify mailing address (billing or shipping). */
+function shopifyMailingAddress(
   customerName: string | null,
   phone: string | null,
   billing: MembershipBillingAddress | null
@@ -95,8 +96,16 @@ function shopifyBillingAddress(
   }
   if (billing?.postalCode?.trim()) out.zip = billing.postalCode.trim();
   if (country) {
-    if (/^[A-Za-z]{2}$/.test(country)) out.country_code = country.toUpperCase();
-    else out.country = country;
+    if (/^[A-Za-z]{2}$/.test(country)) {
+      // Set both — some Admin REST paths drop country when only country_code is sent.
+      out.country_code = country.toUpperCase();
+      out.country = country.toUpperCase();
+    } else {
+      out.country = country;
+    }
+  }
+  if (state && /^[A-Za-z]{2}$/.test(state) && !out.province) {
+    out.province = state.toUpperCase();
   }
   return out;
 }
@@ -138,7 +147,9 @@ export async function createMembershipBundleDraftOrder(
     ? `${note}\nCustomer name: ${customerName}`
     : note;
 
-  const billing_address = shopifyBillingAddress(
+  // Stripe Checkout collects billing only; use it for Shopify billing + shipping
+  // so Member Services sees a ship-to address without a manual edit.
+  const mailing_address = shopifyMailingAddress(
     input.customerName,
     input.phone,
     input.billingAddress
@@ -163,7 +174,9 @@ export async function createMembershipBundleDraftOrder(
       tags: "stripe-membership,paid-externally,axiom-lifetime-bundle",
       email: input.email || undefined,
       tax_exempt: true,
-      ...(billing_address ? { billing_address } : {}),
+      ...(mailing_address
+        ? { billing_address: mailing_address, shipping_address: mailing_address }
+        : {}),
     },
   };
 

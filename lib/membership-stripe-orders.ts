@@ -107,8 +107,9 @@ export type FulfillMembershipStripeResult = {
 };
 
 /**
- * Mark paid, create the $0 Shopify draft with Stripe customer/billing, complete it to a
- * real paid unfulfilled order (idempotent on session id / existing Shopify order).
+ * Mark paid, create the $0 Shopify draft with Stripe customer/billing (also copied to
+ * shipping for Member Services), complete it to a real paid unfulfilled order
+ * (idempotent on session id / existing Shopify order).
  */
 export async function fulfillMembershipStripeCheckout(
   session: Stripe.Checkout.Session
